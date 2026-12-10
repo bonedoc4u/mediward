@@ -1,6 +1,8 @@
 import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react';
 import { useApp, useConfig, usePatients } from '../contexts/AppContext';
 import { Patient, PatientStatus, ToDoItem, ManagementPlan, PacStatus } from '../types';
+import DoneFold from '../src/features/patient/DoneFold';
+import { planChoices } from '../src/features/rounds/planChoices';
 import { getStatusColor, sortByBed } from '../utils/calculations';
 import { generateId } from '../utils/sanitize';
 import { getSmartAlerts } from '../utils/smartAlerts';
@@ -729,6 +731,8 @@ const RoundMode: React.FC = () => {
                 selected choice stays readable for everyone. */}
             <WriteArea permission="patient:edit" quiet className="[&_button:disabled]:cursor-not-allowed">
             <div className="flex flex-wrap gap-1.5">
+              {/* Fixation vs conservative is settled once operated (planChoices). */}
+              {planChoices(patient).includes('surgical_fixation') && (<>
               <button
                 onClick={() => updatePatient({ ...patient, management: 'surgical_fixation' as ManagementPlan })}
                 className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
@@ -762,6 +766,7 @@ const RoundMode: React.FC = () => {
               >
                 <Leaf className="w-3 h-3" /> Conservative
               </button>
+              </>)}
               <button
                 onClick={() => updatePatient({
                   ...patient,
@@ -897,24 +902,29 @@ const RoundMode: React.FC = () => {
                   </button>
                 </div>
               ))}
-              {doneTodos.map(todo => (
-                <div key={todo.id} className="flex items-center rounded-lg border border-line overflow-hidden">
-                  <button
-                    onClick={() => handleToggleTodo(todo.id)}
-                    className="flex-1 min-w-0 flex items-center gap-2.5 text-sm text-left p-2.5 min-h-11 hover:bg-surface-sunken transition-colors text-ink-muted line-through"
-                  >
-                    <CheckSquare className="w-4 h-4 text-vital-normal shrink-0" />
-                    <span className="truncate">{todo.task}</span>
-                  </button>
-                  <button
-                    onClick={() => handleDeleteTodo(todo.id)}
-                    aria-label={`Delete task: ${todo.task}`}
-                    className="shrink-0 min-w-11 min-h-11 flex items-center justify-center text-ink-muted hover:text-vital-critical active:text-vital-critical transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+              {/* Finished orders fold into "3 done" (DoneFold). */}
+              <DoneFold key={patient.ipNo} count={doneTodos.length}>
+                <div className="space-y-1.5">
+                  {doneTodos.map(todo => (
+                    <div key={todo.id} className="flex items-center rounded-lg border border-line overflow-hidden">
+                      <button
+                        onClick={() => handleToggleTodo(todo.id)}
+                        className="flex-1 min-w-0 flex items-center gap-2.5 text-sm text-left p-2.5 min-h-11 hover:bg-surface-sunken transition-colors text-ink-muted line-through"
+                      >
+                        <CheckSquare className="w-4 h-4 text-vital-normal shrink-0" />
+                        <span className="truncate">{todo.task}</span>
+                      </button>
+                      <button
+                        onClick={() => handleDeleteTodo(todo.id)}
+                        aria-label={`Delete task: ${todo.task}`}
+                        className="shrink-0 min-w-11 min-h-11 flex items-center justify-center text-ink-muted hover:text-vital-critical active:text-vital-critical transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              </DoneFold>
             </div>
             {/* Add new todo — Enter submits and refocuses for next item */}
             <div className="flex gap-2">

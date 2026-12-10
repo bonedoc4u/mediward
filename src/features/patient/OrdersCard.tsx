@@ -1,11 +1,12 @@
 /**
  * OrdersCard — open orders first, each with how long it has been open; done
- * orders after them, struck through. Read-only: orders are ticked in Round
+ * orders folded into one "3 done" line after them. Read-only: orders are ticked in Round
  * Mode and Daily Rounds.
  */
 import React from 'react';
 import { CheckSquare } from 'lucide-react';
 import { ToDoItem } from '../../../types';
+import DoneFold from './DoneFold';
 
 interface Props {
   todos: readonly ToDoItem[];
@@ -51,13 +52,20 @@ const OrdersCard: React.FC<Props> = ({ todos, today }) => {
             </li>
           );
         })}
-        {done.map(t => (
-          <li key={t.id} className="flex items-center gap-2 min-h-11 px-3 rounded-control border border-line bg-surface">
-            <span className="w-2 h-2 rounded-full bg-vital-normal shrink-0" aria-hidden="true" />
-            <span className="flex-1 min-w-0 text-sm text-ink-muted line-through break-words">{t.task}</span>
-          </li>
-        ))}
       </ul>
+      {/* Finished orders fold into "3 done", one tap away. */}
+      <div className={open.length > 0 ? 'mt-1.5' : ''}>
+        <DoneFold count={done.length}>
+          <ul className="space-y-1.5">
+            {done.map(t => (
+              <li key={t.id} className="flex items-center gap-2 min-h-11 px-3 rounded-control border border-line bg-surface">
+                <span className="w-2 h-2 rounded-full bg-vital-normal shrink-0" aria-hidden="true" />
+                <span className="flex-1 min-w-0 text-sm text-ink-muted line-through break-words">{t.task}</span>
+              </li>
+            ))}
+          </ul>
+        </DoneFold>
+      </div>
     </section>
   );
 };
