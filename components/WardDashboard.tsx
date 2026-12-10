@@ -15,7 +15,6 @@ import { buildShiftSnapshot, exportShiftHandoverPDF } from '../utils/shiftHandov
 import { countRoundedToday } from '../src/features/rounds/roundNotes';
 import TodaySchedule from './TodaySchedule';
 import PatientCard from '../src/features/ward/PatientCard';
-import AddPatientFab from '../src/features/ward/AddPatientFab';
 import OTDatePicker from './OTDatePicker';
 import { resolveEffectiveUnit } from '../utils/effectiveUnit';
 
@@ -53,6 +52,7 @@ function News2Badge({ vitals, compact = false }: { vitals?: VitalSigns[]; compac
   );
 }
 import HandoverSummary from './HandoverSummary';
+import AddPatientFab from '../src/features/ward/AddPatientFab';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import { todayYmd } from '../utils/dates';
 
