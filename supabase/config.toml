@@ -20,8 +20,10 @@ port         = 54322
 shadow_port  = 54320
 major_version = 17
 
-# seed.sql is out of date (old roles and columns) and is switched off until
-# it is rewritten for the baseline; a local database starts empty meanwhile.
+# seed.sql (fake "E2E TEST HOSPITAL" data, rewritten for the baseline on
+# 11 Dec 2026) needs a test login created first, so it is not loaded
+# automatically; the E2E workflow loads it with psql. A local database starts
+# empty unless you do the same.
 [db.seed]
 enabled = false
 
