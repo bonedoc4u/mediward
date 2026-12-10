@@ -55,7 +55,7 @@ function News2Badge({ vitals, compact = false }: { vitals?: VitalSigns[]; compac
 }
 import HandoverSummary from './HandoverSummary';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
-import { todayYmd } from '../utils/dates';
+import { formatDayMonth, todayYmd } from '../utils/dates';
 
 // ─── Virtual list item types ───
 type FlatItem =
@@ -550,7 +550,7 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
                     )}
                     <td className="px-6 py-4">
                       {patient.procedure || <span className="text-ink-faint text-xs italic">—</span>}
-                      {patient.dos && <div className="text-xs text-ink-muted font-medium">DOS: {patient.dos}</div>}
+                      {patient.dos && <div className="text-xs text-ink-muted font-medium">Operated {formatDayMonth(patient.dos)}</div>}
                     </td>
                     {viewMode === 'pending' && (
                       <td className="px-6 py-4">

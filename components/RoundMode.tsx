@@ -1,6 +1,7 @@
 import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react';
 import { useApp, useConfig, usePatients } from '../contexts/AppContext';
 import { Patient, PatientStatus, ToDoItem, ManagementPlan, PacStatus } from '../types';
+import { patientStatusLabel } from '../src/features/patient/statusLabel';
 import { getStatusColor, sortByBed } from '../utils/calculations';
 import { generateId } from '../utils/sanitize';
 import { getSmartAlerts } from '../utils/smartAlerts';
@@ -13,7 +14,7 @@ import {
 import PacFlowChart from './PacFlowChart';
 import { RoundModeOfflineBanner } from './RoundModeOfflineBanner';
 import { useNetworkQuality } from '../hooks/useNetworkQuality';
-import { localYmd, todayYmd } from '../utils/dates';
+import { formatDayMonth, localYmd, todayYmd } from '../utils/dates';
 import {
   resolveRoundPosition, isHorizontalSwipe, ROUND_WARD_KEY, ROUND_INDEX_KEY, ROUND_PATIENT_KEY,
 } from '../utils/roundPosition';
@@ -478,8 +479,8 @@ const RoundMode: React.FC = () => {
     ...(isDiabetic          ? [{ label: 'FBS/PPBS', task: 'FBS/PPBS' }] : []),
     ...(isOpenOrInfected    ? [{ label: 'C & D',    task: 'C & D'    }] : []),
     ...(isOpenOrInfected    ? [{ label: 'ESR/CRP',  task: 'ESR/CRP'  }] : []),
-    { label: '76', task: 'Form 76' },
-    { label: '77', task: 'Form 77' },
+    { label: 'Form 76', task: 'Form 76' },
+    { label: 'Form 77', task: 'Form 77' },
     // Admin-configured custom shortcuts (set in Admin Settings → Hospital → Ward Round Shortcuts)
     ...(customTodoShortcuts ?? []).map(s => ({ label: s, task: s })),
   ];
@@ -701,12 +702,17 @@ const RoundMode: React.FC = () => {
 
           {/* Status badges */}
           <div className="flex items-center gap-2 flex-wrap">
-            <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${getStatusColor(patient.pacStatus)}`}>
-              {patient.pacStatus}
-            </span>
-            <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${getStatusColor(patient.patientStatus)}`}>
-              {patient.patientStatus}
-            </span>
+            {/* PAC matters until the operation, as on the ward card. */}
+            {!patient.dos && (
+              <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${getStatusColor(patient.pacStatus)}`}>
+                {patient.pacStatus}
+              </span>
+            )}
+            {patientStatusLabel(patient.patientStatus) && (
+              <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${getStatusColor(patient.patientStatus)}`}>
+                {patientStatusLabel(patient.patientStatus)}
+              </span>
+            )}
             {patient.pod !== undefined && (
               <span className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-vital-normal-surface text-vital-normal-fg border border-vital-normal-border">
                 POD {patient.pod}
@@ -717,7 +723,7 @@ const RoundMode: React.FC = () => {
               // value, so reclassified to accent (see Smart Alerts comment above for
               // the same blue-is-not-always-clinical reasoning).
               <span className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-accent-soft text-accent-fg border border-accent">
-                <Calendar className="w-3 h-3" /> DOS: {patient.dos}
+                <Calendar className="w-3 h-3" /> Operated {formatDayMonth(patient.dos)}
               </span>
             )}
           </div>
