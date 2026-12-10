@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useLayoutEffect, memo } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, memo } from 'react';
 import { Patient, PacStatus, PatientStatus, VitalSigns } from '../types';
 import { useConfig, useAuth } from '../contexts/AppContext';
 import { getStatusColor, sortByBed, groupByWard, getTriageBorderClass, needsPac, isPendingSurgicalCandidate } from '../utils/calculations';
@@ -15,6 +15,8 @@ import { buildShiftSnapshot, exportShiftHandoverPDF } from '../utils/shiftHandov
 import { countRoundedToday } from '../src/features/rounds/roundNotes';
 import TodaySchedule from './TodaySchedule';
 import PatientCard from '../src/features/ward/PatientCard';
+import CompactPatientRow from '../src/features/ward/CompactPatientRow';
+import { loadCompactList, saveCompactList, estimatedRowHeight } from '../src/features/ward/wardDensity';
 import OTDatePicker from './OTDatePicker';
 import { resolveEffectiveUnit } from '../utils/effectiveUnit';
 
@@ -180,12 +182,19 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
   useLayoutEffect(() => {
     if (listRef.current) setScrollMargin(listRef.current.offsetTop);
   }, []);
+  // Compact list (phone, home view only): the pending list keeps full cards
+  // because its surgery-date control lives on the card.
+  const [compactList, setCompactList] = useState(loadCompactList);
+  const toggleCompactList = () => setCompactList(on => { saveCompactList(!on); return !on; });
+  const useCompactRows = compactList && viewMode === 'home';
   const virtualizer = useWindowVirtualizer({
     count: flatItems.length,
-    estimateSize: (i) => flatItems[i].kind === 'ward-header' ? 48 : 164,
+    estimateSize: (i) => estimatedRowHeight(flatItems[i].kind, useCompactRows),
     overscan: 6,
     scrollMargin,
   });
+  // Rows change height when the density changes: measure them again.
+  useEffect(() => { virtualizer.measure(); }, [useCompactRows, virtualizer]);
 
   const WardTab = ({ ward, icon: Icon, count, colorClass, activeClass }: any) => (
     <button
@@ -405,6 +414,8 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
           onExportWardList={handleExportPdf}
           exportingWardList={exporting}
           onExportShiftHandover={handleExportShiftHandover}
+          compactList={compactList}
+          onToggleCompactList={toggleCompactList}
         />
       </div>
 
@@ -644,6 +655,13 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
                       {item.count} patient{item.count !== 1 ? 's' : ''} · {item.rounded} rounded
                     </span>
                   </div>
+                ) : useCompactRows ? (
+                  <CompactPatientRow
+                    patient={item.patient}
+                    today={today}
+                    highlighted={highlightIpNo === item.patient.ipNo}
+                    onOpen={onViewPatient ? () => onViewPatient(item.patient.ipNo) : undefined}
+                  />
                 ) : (
                   <PatientCard
                     patient={item.patient}

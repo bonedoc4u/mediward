@@ -7,7 +7,7 @@
  * The parent makes this row sticky.
  */
 import React from 'react';
-import { CalendarClock, FileDown, Filter, HeartPulse, ListChecks, Loader2, MoreVertical, Search, Stethoscope, UserPlus, X } from 'lucide-react';
+import { CalendarClock, FileDown, Filter, HeartPulse, ListChecks, Loader2, MoreVertical, Rows3, Search, Stethoscope, UserPlus, X } from 'lucide-react';
 import ActionMenu from '../../../components/ui/ActionMenu';
 import type { SnapshotFilter } from '../../../components/HandoverSummary';
 
@@ -37,11 +37,15 @@ interface Props {
   onExportWardList: () => void;
   exportingWardList: boolean;
   onExportShiftHandover: () => void;
+  /** Phone ward list: two-line rows instead of full cards (home view). */
+  compactList?: boolean;
+  onToggleCompactList?: () => void;
 }
 
 const WardControls: React.FC<Props> = ({
   viewMode, searchTerm, onSearch, filters, onToggleFilter, onClear,
   onAddPatient, onExportWardList, exportingWardList, onExportShiftHandover,
+  compactList, onToggleCompactList,
 }) => {
   const activeKeys = (Object.keys(filters) as SnapshotFilter[]).filter(k => filters[k]);
   const hasActiveFilters = activeKeys.length > 0 || searchTerm !== '';
@@ -84,6 +88,9 @@ const WardControls: React.FC<Props> = ({
                 items={[
                   { key: 'ward-list', label: exportingWardList ? 'Exporting ward list…' : 'Ward list (PDF)', icon: FileDown, disabled: exportingWardList, onSelect: onExportWardList },
                   { key: 'handover', label: 'Shift handover (PDF)', icon: FileDown, onSelect: onExportShiftHandover },
+                  ...(onToggleCompactList
+                    ? [{ key: 'compact', label: 'Compact list', icon: Rows3, checked: !!compactList, onSelect: onToggleCompactList }]
+                    : []),
                 ]}
               >
                 {exportingWardList
