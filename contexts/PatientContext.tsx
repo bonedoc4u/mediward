@@ -46,6 +46,9 @@ import { drainQueue, replaySimpleOp, isSimpleOp, isAuthError, isRoleRefusal } fr
 import { can, canChangePatient, isOrdersOnlyChange, ORDER_COLUMNS, PERMISSION_DENIED_MESSAGE } from '../utils/permissions';
 import { queuePatientSave, readQueuedPatientSave } from '../services/patientSaveQueue';
 import {
+  resolveSaveConflict, patientGoneError, patientGoneMessage, saveUnreachableMessage, shouldRefreshOnResume,
+} from '../utils/saveConflict';
+import {
   registerServiceWorker,
   requestNotificationPermission,
   checkAndNotifyAlerts,
@@ -252,6 +255,16 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // the channel effect with [] deps) can always read the latest value.
   const effectiveUnitRef = useRef<string | undefined>(effectiveUnit);
   useEffect(() => { effectiveUnitRef.current = effectiveUnit; }, [effectiveUnit]);
+  const effectiveHospitalIdRef = useRef(effectiveHospitalId);
+  useEffect(() => { effectiveHospitalIdRef.current = effectiveHospitalId; }, [effectiveHospitalId]);
+
+  // When the list last came from the server, and how to reload it. Returning
+  // to the app reloads a stale list (shouldRefreshOnResume): live updates do
+  // not carry deletions, so without this a phone left open kept removed
+  // patients for hours (11 Dec 2026). refreshListRef is filled in below,
+  // next to loadAllPatients.
+  const lastListLoadRef = useRef<number | null>(null);
+  const refreshListRef = useRef<() => Promise<void>>(async () => {});
 
   // Shared between the paginated background fetch and loadAllPatients:
   // whichever fetch was issued MOST RECENTLY should win, regardless of which
@@ -299,6 +312,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
         saveActiveCache(data, effectiveHospitalId);       // update cache with fresh data
         setIsStale(false);
         setCacheTimestamp(null);
+        lastListLoadRef.current = Date.now();
 
         registerServiceWorker()
           .then(() => requestNotificationPermission())
@@ -379,6 +393,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
             ? 'connection was too weak to sync'
             : rawReason
                 .replace(/^max_attempts_exceeded:\s*/i, '')
+                .replace(/^patient_gone:\s*/i, '')
                 .replace(/CONCURRENT_EDIT:\S+/g, 'record modified on another device')
                 .replace(/\[object Object\]/g, 'server error')
                 .slice(0, 80);
@@ -411,25 +426,21 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
             // Auto-resolve: if no meaningful field changed, adopt the remote timestamp and retry.
             // This prevents 5× pointless retries → DLQ for a trivially resolvable conflict.
             if (qErr instanceof Error && qErr.message.startsWith('CONCURRENT_EDIT:')) {
-              const remote = await fetchPatientById(withHid.ipNo, withHid.hospitalId ?? undefined);
-              if (remote) {
-                const MKEYS = ['bed', 'ward', 'diagnosis', 'patientStatus', 'pacStatus',
-                  'procedure', 'dos', 'dod', 'pod', 'management', 'unit'] as const;
-                // An orders-only save sends no other column, so a change to
-                // the other columns elsewhere is not a conflict for it.
-                const hasRealDiff = !onlyColumns && MKEYS.some(
-                  k => String((withHid as unknown as Record<string, unknown>)[k] ?? '') !==
-                       String((remote  as unknown as Record<string, unknown>)[k] ?? ''),
+              const outcome = await resolveSaveConflict(
+                withHid, () => fetchPatientById(withHid.ipNo, withHid.hospitalId ?? undefined), onlyColumns,
+              );
+              if (outcome.kind === 'retry') {
+                await upsertPatient({ ...withHid, version: outcome.remote.version, updatedAt: outcome.remote.updatedAt }, false, onlyColumns);
+              } else if (outcome.kind === 'conflict') {
+                throw new Error(
+                  `${withHid.name || withHid.ipNo}: offline edit not applied — record was changed on another device.`,
                 );
-                if (!hasRealDiff) {
-                  await upsertPatient({ ...withHid, version: remote.version, updatedAt: remote.updatedAt }, false, onlyColumns);
-                } else {
-                  throw new Error(
-                    `${withHid.name || withHid.ipNo}: offline edit not applied — record was changed on another device.`,
-                  );
-                }
+              } else if (outcome.kind === 'gone') {
+                // Removed or erased since: set aside at once (dead-letter queue), no retries.
+                throw patientGoneError(withHid.name || withHid.ipNo);
               } else {
-                throw qErr;
+                // Could not check: keep it queued without using up a retry.
+                throw new Error('network request failed: could not check the record before saving');
               }
             } else if (
               qErr instanceof Error &&
@@ -479,13 +490,18 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
           : 'An offline change';
         toast.error(reason === 'role'
           ? `${what} was not saved: ${PERMISSION_DENIED_MESSAGE} It is kept under Settings → Advanced.`
-          : `${what} could not be saved after repeated attempts. Please re-enter the data.`);
+          : reason === 'gone'
+            ? `${what} was not saved: the patient is no longer in MediWard (removed). It is kept under Settings → Advanced.`
+            : `${what} could not be saved after repeated attempts. Please re-enter the data.`);
       }
 
       // Use getQueue() (all ops) not getRetryableQueue() (only due ops) so backoff ops are counted
       const remaining = getQueue().length;
       if (remaining === 0) {
-        toast.success('All offline changes synced');
+        // Only when this replay saved something and set nothing aside: "all
+        // synced" next to a "was not saved" message contradicts it. (Two
+        // replays can overlap at start-up; the second one saves nothing.)
+        if (result.synced > 0 && result.dropped.length === 0) toast.success('All offline changes synced');
         // effectiveUnitRef, not userRef.current?.unit: for an admin, user.unit
         // is always undefined ("sees all" is only the default) — that field
         // ignores whatever unit the admin has picked via UnitPicker, the
@@ -503,6 +519,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
             setPatients(enriched);
             saveActiveCache(data, hospitalIdRef.current ?? '');
             setIsStale(false);
+            lastListLoadRef.current = Date.now();
             setCacheTimestamp(null);
             // Notify other open tabs that a sync just completed
             try {
@@ -521,7 +538,11 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     // device was already online — the 'online' event never fires then).
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
+        // Checked before the sync: unsent changes reload the list themselves
+        // once sent, and reloading first would hide them.
+        const refresh = shouldRefreshOnResume(lastListLoadRef.current, Date.now(), getQueue().length);
         handleOnlineRef.current();
+        if (refresh) void refreshListRef.current();
       }
     };
 
@@ -564,6 +585,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
             setPatients(enriched);
             saveActiveCache(data, hospitalIdRef.current ?? '');
             setIsStale(false);
+            lastListLoadRef.current = Date.now();
             setCacheTimestamp(null);
           })
           .catch(() => {}); // silently ignore — this is a best-effort refresh
@@ -751,12 +773,43 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setCacheTimestamp(null);
       setHasLoadedAll(true);
       loadedAllUnitRef.current = effectiveUnit;
+      lastListLoadRef.current = Date.now();
     } catch (err) {
       if (generation !== patientsFetchGenerationRef.current) return; // superseded
       console.error('[Patients] Failed to load all — serving cache:', err);
       if (!cached) throw err; // no fallback — propagate so caller can handle
     }
   }, [hasLoadedAll, effectiveUnit, effectiveHospitalId]);
+
+  // Reload the list as it is scoped now: everything when a full list is
+  // loaded, otherwise every active patient. Used when the app returns to the
+  // front with a stale list, and when a save finds its patient gone.
+  const hasLoadedAllRef = useRef(hasLoadedAll);
+  useEffect(() => { hasLoadedAllRef.current = hasLoadedAll; }, [hasLoadedAll]);
+  const refreshPatientList = useCallback(async () => {
+    if (!userRef.current || !navigator.onLine) return;
+    const generation = ++patientsFetchGenerationRef.current;
+    const all = hasLoadedAllRef.current;
+    try {
+      const data = all
+        ? await fetchAllPatients(loadedAllUnitRef.current)
+        : await fetchActivePatients(effectiveUnitRef.current, hospitalIdRef.current);
+      if (generation !== patientsFetchGenerationRef.current) return; // superseded
+      setPatients(enrichPatientData(data));
+      if (all) {
+        saveAllCache(data, effectiveHospitalIdRef.current);
+      } else {
+        saveActiveCache(data, effectiveHospitalIdRef.current);
+        setHasMore(false); // every active patient is loaded now
+      }
+      setIsStale(false);
+      setCacheTimestamp(null);
+      lastListLoadRef.current = Date.now();
+    } catch {
+      // Offline or refused: keep showing what this phone has.
+    }
+  }, []);
+  useEffect(() => { refreshListRef.current = refreshPatientList; }, [refreshPatientList]);
 
   // ─── Patient CRUD ───
 
@@ -829,23 +882,32 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       .catch(err => {
         console.error('[Patients] updatePatient failed:', err);
         if (err instanceof Error && err.message.startsWith('CONCURRENT_EDIT:')) {
-          // Fetch remote to compare; if only the version/timestamp diverged (no real
-          // field change) silently adopt the server's version and retry — no dialog needed.
-          const MEANINGFUL_KEYS = [
-            'bed', 'ward', 'diagnosis', 'patientStatus', 'pacStatus',
-            'procedure', 'dos', 'dod', 'pod', 'management', 'unit',
-          ] as const;
-          fetchPatientById(sanitized.ipNo, user?.hospitalId).then(remote => {
-            if (!remote) {
-              toast.error(`${sanitized.name} was modified by another user. Reload to see latest.`);
+          // Read the record as it is now to find out what the refusal means
+          // (utils/saveConflict.ts). It used to say "modified by another user"
+          // for every cause, including a patient that no longer exists.
+          void resolveSaveConflict(
+            sanitized, () => fetchPatientById(sanitized.ipNo, user?.hospitalId), only,
+          ).then(outcome => {
+            if (outcome.kind === 'gone') {
+              setPatients(prev => {
+                const next = removePatientsFromList(prev, [sanitized.ipNo]);
+                if (!next) return prev;
+                saveActiveCache(next, effectiveHospitalId);
+                return next;
+              });
+              toast.error(patientGoneMessage(sanitized.name));
+              void refreshListRef.current();
               return;
             }
-            // An orders-only save sends no other column, so a change to the
-            // other columns elsewhere is not a conflict for it.
-            const hasRealDiff = !only && MEANINGFUL_KEYS.some(
-              k => String(sanitized[k] ?? '') !== String(remote[k] ?? ''),
-            );
-            if (!hasRealDiff) {
+            if (outcome.kind === 'unreachable') {
+              // Kept on the phone. The replay checks the record again before
+              // saving, so this can never overwrite someone else's change.
+              queuePatientSave(sanitized, only);
+              toast.warning(saveUnreachableMessage(sanitized.name));
+              return;
+            }
+            const { remote } = outcome;
+            if (outcome.kind === 'retry') {
               // Only the version/timestamp diverged (e.g. our own prior save on this
               // patient bumped it and our cache was never refreshed). Re-save with the
               // server's version so the conditional check passes.
@@ -864,8 +926,6 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
             }
             // Real conflict — show the dialog so the user can decide
             setConcurrentEditConflict({ localPatient: sanitized, remotePatient: remote });
-          }).catch(() => {
-            toast.error(`${sanitized.name} was modified by another user. Reload to see latest.`);
           });
           return; // do NOT enqueue a stale overwrite
         }
