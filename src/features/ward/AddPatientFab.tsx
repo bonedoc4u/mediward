@@ -4,32 +4,16 @@
  * used to cover the card underneath) and grows back on the way up or at the
  * top. The accessible name is "Add patient" in both shapes.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import { UserPlus } from 'lucide-react';
-import { nextFabCollapsed } from './fabCollapse';
+import { useFabCollapsed } from './useFabCollapsed';
 
 interface Props {
   onClick: () => void;
 }
 
 const AddPatientFab: React.FC<Props> = ({ onClick }) => {
-  const [collapsed, setCollapsed] = useState(false);
-  const lastY = useRef(0);
-
-  useEffect(() => {
-    lastY.current = window.scrollY;
-    let frame = 0;
-    const onScroll = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const y = window.scrollY;
-        setCollapsed(was => nextFabCollapsed(lastY.current, y, was));
-        lastY.current = y;
-      });
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => { window.removeEventListener('scroll', onScroll); cancelAnimationFrame(frame); };
-  }, []);
+  const collapsed = useFabCollapsed();
 
   return (
     <button
