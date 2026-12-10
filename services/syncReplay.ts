@@ -161,8 +161,10 @@ export interface DrainResult {
  *  - refused by server    → kept with backoff; after MAX_ATTEMPTS it moves to
  *                           the dead-letter queue (still on the phone, shown
  *                           in Settings → Advanced) and is reported in `dropped`.
+ *
+ * Only one replay runs at a time (see `drainQueue` below).
  */
-export async function drainQueue(execute: (op: QueuedOp) => Promise<void>): Promise<DrainResult> {
+async function runDrain(execute: (op: QueuedOp) => Promise<void>): Promise<DrainResult> {
   const result: DrainResult = { synced: 0, stoppedBy: null, dropped: [] };
 
   for (const op of getRetryableQueue()) {
@@ -196,4 +198,44 @@ export async function drainQueue(execute: (op: QueuedOp) => Promise<void>): Prom
   }
 
   return result;
+}
+
+type Execute = (op: QueuedOp) => Promise<void>;
+
+/** The replay now sending, if any. */
+let running: Promise<DrainResult> | null = null;
+/** The one replay waiting to start when `running` ends, if any. */
+let followUp: Promise<DrainResult> | null = null;
+/** The `execute` the follow-up uses: the most recent caller's. */
+let followUpExecute: Execute | null = null;
+
+/**
+ * Replay the queue — but never two replays at once (11 Dec 2026).
+ *
+ * Several things ask for a replay: app start, sign-in completing, the
+ * `online` event, returning to the app. Two replays running side by side read
+ * the same queue and sent the same change twice, so a vital, lab, imaging
+ * result, nursing note or medication record could be saved twice.
+ *
+ * A replay asked for while one is running is not dropped: it runs ONCE, right
+ * after the current one ends, and picks up anything queued in the meantime.
+ * Every caller in that window shares that one follow-up run and its result.
+ */
+export function drainQueue(execute: Execute): Promise<DrainResult> {
+  if (!running) {
+    running = runDrain(execute).finally(() => { running = null; });
+    return running;
+  }
+  followUpExecute = execute;
+  if (!followUp) {
+    followUp = running
+      .catch(() => { /* the earlier caller sees its own failure */ })
+      .then(() => {
+        const next = followUpExecute as Execute;
+        followUp = null;
+        followUpExecute = null;
+        return drainQueue(next);
+      });
+  }
+  return followUp;
 }

@@ -342,3 +342,62 @@ describe('drainQueue — patient no longer exists', () => {
     expect(dead[0].reason).toContain('patient_gone');
   });
 });
+
+// 11 Dec 2026: at app start the mount call and the "user just signed in"
+// effect each started a replay; `online` / `visibilitychange` can add more.
+// Each replay read the same queue snapshot, so the same vital, lab, imaging,
+// nursing note or medication record was sent — and saved — twice.
+describe('drainQueue — only one replay at a time', () => {
+  /** An execute whose sends stay "in flight" until release() is called. */
+  function slowServer() {
+    const sent: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const execute = async (queued: QueuedOp) => {
+      sent.push((queued.payload as { patient_ip_no: string }).patient_ip_no);
+      await gate;
+    };
+    return { sent, execute, release };
+  }
+
+  it('sends each queued change once when two replays overlap', async () => {
+    enqueue('insert_vital', { patient_ip_no: 'TEST-001' });
+    enqueue('insert_nursing_note', { patient_ip_no: 'TEST-002' });
+    const server = slowServer();
+
+    const first = drainQueue(server.execute);
+    const second = drainQueue(server.execute);    // starts while the first is still sending
+    server.release();
+    const results = await Promise.all([first, second]);
+
+    expect(server.sent).toEqual(['TEST-001', 'TEST-002']);       // never twice
+    expect(results[0].synced + results[1].synced).toBe(2);
+    expect(getQueue()).toHaveLength(0);
+  });
+
+  it('runs a replay asked for during a replay once afterwards, not never', async () => {
+    enqueue('insert_vital', { patient_ip_no: 'TEST-001' });
+    const server = slowServer();
+
+    const first = drainQueue(server.execute);
+    // A change saved while the first replay is busy is not in its snapshot.
+    enqueue('insert_lab', { patient_ip_no: 'TEST-002' });
+    const second = drainQueue(server.execute);
+    const third = drainQueue(server.execute);     // folds into the same follow-up run
+    server.release();
+    await Promise.all([first, second, third]);
+
+    expect(server.sent).toEqual(['TEST-001', 'TEST-002']);
+    expect(getQueue()).toHaveLength(0);
+  });
+
+  it('still lets the next replay run after one fails outright', async () => {
+    enqueue('insert_vital', { patient_ip_no: 'TEST-001' });
+    vi.mocked(console.error).mockImplementation(() => { throw new Error('logger broke'); });
+    await expect(drainQueue(async () => { throw new Error('refused'); })).rejects.toThrow('logger broke');
+    vi.mocked(console.error).mockImplementation(() => {});
+
+    const result = await drainQueue(async () => {});
+    expect(result.synced).toBe(1);
+  });
+});
