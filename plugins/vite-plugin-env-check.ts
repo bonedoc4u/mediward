@@ -17,11 +17,18 @@ interface RequiredVar {
   hint?:   string;
 }
 
-const REQUIRED_VARS: RequiredVar[] = [
+const isHostedSupabase = (v: string) => v.startsWith('https://') && v.includes('supabase.co');
+// Browser-test builds only: the app served by `vite preview` on localhost,
+// which forwards the Supabase calls to a throwaway local stack.
+const isLocalhost = (v: string) => /^http:\/\/localhost:\d+\/?$/.test(v);
+
+const requiredVars = (allowLocalSupabase: boolean): RequiredVar[] => [
   {
     name:     'VITE_SUPABASE_URL',
-    validate: v => v.startsWith('https://') && v.includes('supabase.co'),
-    hint:     'Must be https://<project>.supabase.co',
+    validate: v => isHostedSupabase(v) || (allowLocalSupabase && isLocalhost(v)),
+    hint:     allowLocalSupabase
+      ? 'Must be https://<project>.supabase.co or http://localhost:<port>'
+      : 'Must be https://<project>.supabase.co',
   },
   {
     name:     'VITE_SUPABASE_ANON_KEY',
@@ -31,7 +38,13 @@ const REQUIRED_VARS: RequiredVar[] = [
   // VITE_ABDM_BASE_URL is optional — env.ts provides a default fallback value.
 ];
 
-export function envCheckPlugin(): Plugin {
+export interface EnvCheckOptions {
+  /** Accept http://localhost:<port> as the Supabase URL. Only `--mode e2e` sets this. */
+  allowLocalSupabase?: boolean;
+}
+
+export function envCheckPlugin({ allowLocalSupabase = false }: EnvCheckOptions = {}): Plugin {
+  const REQUIRED_VARS = requiredVars(allowLocalSupabase);
   return {
     name: 'vite-plugin-env-check',
 

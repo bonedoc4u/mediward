@@ -8,6 +8,18 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 import { envCheckPlugin } from './plugins/vite-plugin-env-check';
 
+/** Forwards the Supabase API paths to a local Supabase (default port 54321). */
+function e2eSupabaseProxy(target = 'http://127.0.0.1:54321') {
+  const to = { target, changeOrigin: true };
+  return {
+    '/auth/v1':      to,
+    '/rest/v1':      to,
+    '/storage/v1':   to,
+    '/functions/v1': to,
+    '/realtime/v1':  { ...to, ws: true },
+  };
+}
+
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, '.', '');
     return {
@@ -15,10 +27,15 @@ export default defineConfig(({ mode }) => {
         port: 3000,
         host: '0.0.0.0',
       },
+      // Browser tests only (`--mode e2e`, see e2e/README.md): the built app
+      // talks to a throwaway local Supabase through this preview server, so
+      // its calls stay same-origin and the CSP in index.html needs no change.
+      // Every other mode (production, development) gets no proxy at all.
+      ...(mode === 'e2e' ? { preview: { proxy: e2eSupabaseProxy(env.E2E_SUPABASE_TARGET) } } : {}),
       plugins: [
         react(),
         tailwindcss(),
-        envCheckPlugin(),   // fails CI build if env vars are missing/invalid
+        envCheckPlugin({ allowLocalSupabase: mode === 'e2e' }),   // fails CI build if env vars are missing/invalid
         // Uploads source maps to Sentry on production builds when auth token is set.
         // Skipped automatically when SENTRY_AUTH_TOKEN is absent (dev, open PRs).
         ...(env.SENTRY_AUTH_TOKEN ? [sentryVitePlugin({
