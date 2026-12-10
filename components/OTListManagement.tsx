@@ -13,9 +13,10 @@ import { findNewlyPlannedOTAssignments, mayAutoAddPlannedPatients } from '../uti
 import { resolveEffectiveUnit } from '../utils/effectiveUnit';
 import { fetchOTList, upsertOTListMeta, insertOTListEntry, updateOTListEntry, deleteOTListEntry, reorderOTListEntries } from '../services/otListService';
 import { exportOTListToExcel, exportOTListToPDF } from '../utils/otListExport';
-import { Plus, Calendar, Download, UserPlus, X, RefreshCw, FileSpreadsheet, GripVertical, ShieldAlert } from 'lucide-react';
+import { Plus, Calendar, Download, X, RefreshCw, FileSpreadsheet, GripVertical, ShieldAlert } from 'lucide-react';
 import OTListTable from './otlist/OTListTable';
 import PendingSurgeryPanel from './otlist/PendingSurgeryPanel';
+import PendingFab from './otlist/PendingFab';
 import {
   DndContext,
   closestCenter,
@@ -770,7 +771,9 @@ const OTListManagement: React.FC<OTListManagementProps> = ({ patients }) => {
     : null;
 
   return (
-    <div className="p-6 max-w-full mx-auto space-y-6">
+    // Phones: extra room at the bottom so the last controls can scroll clear
+    // of the floating "Pending" button (it covered the OT tabs).
+    <div className="p-6 pb-28 lg:pb-6 max-w-full mx-auto space-y-6">
       {/* Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
@@ -986,14 +989,7 @@ const OTListManagement: React.FC<OTListManagementProps> = ({ patients }) => {
           offset so it clears App.tsx's fixed mobile bottom-nav bar, which
           renders after this and would otherwise paint over most of it. */}
       {canWrite && (
-      <button
-        onClick={() => setMobileOpen(true)}
-        className="lg:hidden fixed right-6 z-40 flex items-center gap-2 px-4 py-3 bg-accent text-white rounded-full shadow-lg"
-        style={{ bottom: 'var(--fab-bottom)' }}
-      >
-        <UserPlus className="w-5 h-5" />
-        Pending ({pendingPatients.length})
-      </button>
+        <PendingFab count={pendingPatients.length} onClick={() => setMobileOpen(true)} />
       )}
 
       {mobileOpen && (
