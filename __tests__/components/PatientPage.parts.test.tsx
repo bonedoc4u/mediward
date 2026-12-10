@@ -80,7 +80,7 @@ describe('OrdersCard', () => {
     expect(openForLabel('11/11/2026', TODAY)).toBe('');
   });
 
-  it('lists open orders first with their age, then done orders', () => {
+  it('lists open orders with their age, and folds done orders into "1 done"', () => {
     render(<OrdersCard today={TODAY} todos={[
       { id: 'a', task: 'Physio review', isDone: true, addedDate: '2026-11-11' },
       { id: 'b', task: 'Nephrology opinion', isDone: false, addedDate: '2026-11-11' },
@@ -88,8 +88,14 @@ describe('OrdersCard', () => {
       { id: 'd', task: '   ', isDone: false },
     ]} />);
     expect(screen.getByText('Orders · 2 open')).toBeInTheDocument();
-    const items = screen.getAllByRole('listitem').map(li => li.textContent);
-    expect(items).toEqual(['Nephrology opinionopen 2 d', 'Repeat Hbtoday', 'Physio review']);
+    const items = () => screen.getAllByRole('listitem').map(li => li.textContent);
+    expect(items()).toEqual(['Nephrology opinionopen 2 d', 'Repeat Hbtoday']);
+
+    const fold = screen.getByRole('button', { name: '1 done' });
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(fold);
+    expect(fold).toHaveAttribute('aria-expanded', 'true');
+    expect(items()).toEqual(['Nephrology opinionopen 2 d', 'Repeat Hbtoday', 'Physio review']);
   });
 
   it('draws nothing when there are no orders', () => {
