@@ -85,6 +85,9 @@ const Harness: React.FC = () => {
         <button onClick={() => deletePatient('TEST-01')}>remove</button>
       </>}
       <button onClick={() => addPatient({ ...stored, ipNo: 'TEST-99', name: 'Patient New', version: undefined })}>admit</button>
+      {/* A save for a record the list does not hold: nothing to compare with,
+          the way a tap in the gap before the list caught up used to look. */}
+      <button onClick={() => updatePatient({ ...stored, ipNo: 'TEST-GONE', patientStatus: PatientStatus.Discharged, dod: '2026-11-13' })}>discharge unseen</button>
     </div>
   );
 };
@@ -172,6 +175,23 @@ describe('house surgeon — add and edit, no discharge, no removal', () => {
     expect(mocks.removePatient).not.toHaveBeenCalled();
     expect(mocks.toast.error).toHaveBeenCalledWith(REFUSED);
     expect(screen.getByTestId('status')).toHaveTextContent('Fit');
+  });
+});
+
+describe('a save with no stored record to compare (fail closed)', () => {
+  // CI caught a house surgeon's discharge going through when the record was
+  // missed for a moment; this repeats that case on purpose, every time.
+  it('house surgeon: refused, nothing sent', async () => {
+    await renderAs('house_surgeon');
+    await press('discharge unseen');
+    expect(mocks.upsertPatient).not.toHaveBeenCalled();
+    expect(mocks.toast.error).toHaveBeenCalledWith(REFUSED);
+  });
+  it('resident (may discharge): goes ahead', async () => {
+    await renderAs('resident');
+    await press('discharge unseen');
+    expect(mocks.upsertPatient).toHaveBeenCalledTimes(1);
+    expect(mocks.toast.error).not.toHaveBeenCalledWith(REFUSED);
   });
 });
 
