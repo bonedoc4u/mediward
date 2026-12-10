@@ -315,3 +315,30 @@ describe('drainQueue — refused because of the role', () => {
     expect(dead[0].reason).toContain('role_forbidden');
   });
 });
+
+// 11 Dec 2026: changes queued on a phone for a patient that was since removed
+// or erased can never be saved. They must not use five retries, and must not
+// vanish: dead-letter queue at once, where they are shown.
+describe('drainQueue — patient no longer exists', () => {
+  it('moves the change to the dead-letter queue on the first refusal and goes on with the rest', async () => {
+    enqueue('upsert_round', ROUND);
+    enqueue('insert_vital', { patient_ip_no: 'TEST-002' });
+    const tried: string[] = [];
+
+    const result = await drainQueue(async op => {
+      tried.push(op.type);
+      if (op.type === 'upsert_round') {
+        throw new Error('insert or update on table "rounds" violates foreign key constraint "rounds_patient_ip_no_fkey"');
+      }
+    });
+
+    expect(tried).toEqual(['upsert_round', 'insert_vital']);
+    expect(result.synced).toBe(1);
+    expect(result.dropped).toEqual([{ opType: 'upsert_round', label: undefined, reason: 'gone' }]);
+    expect(getQueue()).toHaveLength(0);
+    const dead = getDeadLetterQueue();
+    expect(dead).toHaveLength(1);
+    expect(dead[0]).toMatchObject({ type: 'upsert_round', attempts: 0 });
+    expect(dead[0].reason).toContain('patient_gone');
+  });
+});

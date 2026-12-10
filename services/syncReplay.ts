@@ -20,6 +20,7 @@ import {
 } from './syncQueue';
 import { saveRoundChecked, toColumns, type RoundRowWrite } from './roundsService';
 import { combineNotes } from '../src/features/rounds/roundNotes';
+import { isPatientGoneError } from '../utils/saveConflict';
 
 /** Returns true when the error indicates an expired/invalid JWT session. */
 export function isAuthError(err: unknown): boolean {
@@ -137,9 +138,10 @@ export interface DrainResult {
   stoppedBy: 'auth' | 'network' | null;
   /**
    * Changes now in the dead-letter queue: refused more than MAX_ATTEMPTS
-   * times, or refused once because of the user's role (`reason: 'role'`).
+   * times, refused once because of the user's role (`reason: 'role'`), or
+   * written for a patient that no longer exists (`reason: 'gone'`).
    */
-  dropped: Array<{ opType?: QueuedOpType; label?: string; reason?: 'role' }>;
+  dropped: Array<{ opType?: QueuedOpType; label?: string; reason?: 'role' | 'gone' }>;
 }
 
 /**
@@ -154,6 +156,8 @@ export interface DrainResult {
  *                           dead-letter queue.
  *  - refused for the role → straight to the dead-letter queue. The answer
  *                           will be the same every time, so no retries.
+ *  - patient no longer    → straight to the dead-letter queue too: it was
+ *    exists                 removed or erased (11 Dec 2026), so no retries.
  *  - refused by server    → kept with backoff; after MAX_ATTEMPTS it moves to
  *                           the dead-letter queue (still on the phone, shown
  *                           in Settings → Advanced) and is reported in `dropped`.
@@ -179,6 +183,11 @@ export async function drainQueue(execute: (op: QueuedOp) => Promise<void>): Prom
       if (isRoleRefusal(err)) {
         const moved = moveToDeadLetter(op.id, 'role_forbidden: the signed-in role may not make this change');
         if (moved) result.dropped.push({ ...moved, reason: 'role' });
+        continue;
+      }
+      if (isPatientGoneError(err)) {
+        const moved = moveToDeadLetter(op.id, 'patient_gone: the patient is no longer in MediWard');
+        if (moved) result.dropped.push({ ...moved, reason: 'gone' });
         continue;
       }
       const { dropped, opType, label } = incrementAttempts(op.id, err);
