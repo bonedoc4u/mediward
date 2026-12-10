@@ -59,6 +59,7 @@ import IosInstallModal from './components/IosInstallModal';
 import ClinicalDisclaimer, { hasAcceptedDisclaimer, hasAcceptedDisclaimerRemote, markDisclaimerAccepted } from './components/ClinicalDisclaimer';
 import ConcurrentEditModal from './components/ConcurrentEditModal';
 import LegalPage from './components/LegalPage';
+import { PHONE_TAB_IDS } from './src/features/nav/phoneTabs';
 
 // ─── Lock Screen ─────────────────────────────────────────────────────────────
 // Shown when the tab/device is hidden for >60 s. Requires password re-entry
@@ -258,17 +259,21 @@ const App: React.FC = () => {
     return stats;
   }, [patients, resolvedUnits]);
 
-  const mobileTabs = useMemo(() => [
-    { id: 'dashboard'  as ViewMode, label: 'Ward',       icon: LayoutDashboard },
-    { id: 'admissions' as ViewMode, label: 'Admits',     icon: BookOpen        },
-    // "Rounds" opens Round Mode — the screen a round is actually run from.
-    // It used to open Daily Rounds (an orders list), and Round Mode was only
-    // reachable from a button further down the ward screen. Daily Rounds is
-    // still in the menu.
-    { id: 'round-mode' as ViewMode, label: 'Rounds',     icon: ListChecks      },
-    { id: 'otlist'     as ViewMode, label: procedureListName, icon: ClipboardList },
-    { id: 'pac'        as ViewMode, label: preOpModuleName,   icon: HeartPulse    },
-  ], [preOpModuleName, procedureListName]);
+  // Four tabs plus More (src/features/nav/phoneTabs.ts). Pre-op lives in the
+  // More menu, like every other screen.
+  const mobileTabs = useMemo(() => {
+    const all: Record<(typeof PHONE_TAB_IDS)[number], { label: string; icon: typeof LayoutDashboard }> = {
+      dashboard:    { label: 'Ward',   icon: LayoutDashboard },
+      admissions:   { label: 'Admits', icon: BookOpen        },
+      // "Rounds" opens Round Mode — the screen a round is actually run from.
+      // It used to open Daily Rounds (an orders list), and Round Mode was only
+      // reachable from a button further down the ward screen. Daily Rounds is
+      // still in the menu.
+      'round-mode': { label: 'Rounds', icon: ListChecks      },
+      otlist:       { label: procedureListName, icon: ClipboardList },
+    };
+    return PHONE_TAB_IDS.map(id => ({ id: id as ViewMode, ...all[id] }));
+  }, [procedureListName]);
 
   const navItems = useMemo((): NavItem[] => [
     ...BASE_NAV_ITEMS_LEFT,
@@ -1002,7 +1007,7 @@ const App: React.FC = () => {
           the top of Round Mode still exits. */}
       {!inRoundMode && (
       <nav aria-label="Main navigation" className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-surface-card border-t border-line shadow-[0_-4px_20px_rgba(0,0,0,0.06)]" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
-        <div className="grid grid-cols-6">
+        <div className="grid grid-cols-5">
           {mobileTabs.map(tab => (
             <button
               key={tab.id}
