@@ -12,7 +12,8 @@ import { Patient } from '../../types';
 
 interface Props {
   patient: Patient;
-  statusLabel: string;
+  /** null: no chip (a stable patient). */
+  statusLabel: string | null;
   statusColor: { bg: string; text: string; dot: string };
   visible: boolean;
   /**
@@ -65,10 +66,12 @@ const StickyPatientHeader: React.FC<Props> = ({ patient, statusLabel, statusColo
         </p>
       )}
     </div>
-    <span className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${statusColor.bg} ${statusColor.text}`}>
-      <span className={`w-1.5 h-1.5 rounded-full ${statusColor.dot}`} />
-      {statusLabel}
-    </span>
+    {statusLabel && (
+      <span className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${statusColor.bg} ${statusColor.text}`}>
+        <span className={`w-1.5 h-1.5 rounded-full ${statusColor.dot}`} />
+        {statusLabel}
+      </span>
+    )}
   </div>
   );
 };

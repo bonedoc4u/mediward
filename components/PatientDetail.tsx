@@ -1,6 +1,7 @@
 import React, { useMemo, useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { useApp, useConfig } from '../contexts/AppContext';
 import { PatientStatus } from '../types';
+import { patientStatusLabel } from '../src/features/patient/statusLabel';
 import { can } from '../utils/permissions';
 import { getLabTrend, needsPac, wardOptionsForPatient, isShortDiagnosisCode } from '../utils/calculations';
 import {
@@ -193,7 +194,7 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
       {/* ─── SLIM STICKY HEADER (reveals on scroll) ────────────────────── */}
       <StickyPatientHeader
         patient={patient}
-        statusLabel={patient.patientStatus === PatientStatus.Review ? 'Needs review' : patient.patientStatus}
+        statusLabel={patientStatusLabel(patient.patientStatus)}
         statusColor={statusBadge}
         visible={showSticky}
         pinToViewport={!inSheet}
@@ -267,10 +268,12 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
 
         {/* Patient status + PAC status */}
         <div className="flex flex-wrap gap-1.5 mt-3">
-          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${statusBadge.bg} ${statusBadge.text}`}>
-            <span className={`w-1.5 h-1.5 rounded-full ${statusBadge.dot}`} />
-            {patient.patientStatus === PatientStatus.Review ? 'Needs Review' : patient.patientStatus}
-          </span>
+          {patientStatusLabel(patient.patientStatus) && (
+            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${statusBadge.bg} ${statusBadge.text}`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${statusBadge.dot}`} />
+              {patientStatusLabel(patient.patientStatus)}
+            </span>
+          )}
           {needsPac(patient) ? (
             <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${pacBadge.bg} ${pacBadge.text} ${pacBadge.border}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${pacBadge.dot}`} />
@@ -292,8 +295,8 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
             </div>
           )}
           <div className="flex-1 bg-surface-sunken border border-line rounded-card px-4 py-2.5 text-center">
-            <p className="text-ink-muted text-[11px] font-bold uppercase tracking-wider">Admitted</p>
-            <p className="text-2xl font-medium font-mono text-ink leading-tight mt-0.5">{daysSinceAdmission}d</p>
+            <p className="text-ink-muted text-[11px] font-bold uppercase tracking-wider">Days in hospital</p>
+            <p className="text-2xl font-medium font-mono text-ink leading-tight mt-0.5">{daysSinceAdmission}</p>
           </div>
         </div>
       </div>
