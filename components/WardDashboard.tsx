@@ -3,7 +3,7 @@ import { Patient, PacStatus, PatientStatus, VitalSigns } from '../types';
 import { useConfig, useAuth } from '../contexts/AppContext';
 import { getStatusColor, sortByBed, groupByWard, getTriageBorderClass, needsPac, isPendingSurgicalCandidate } from '../utils/calculations';
 import { getSmartAlerts } from '../utils/smartAlerts';
-import { UserPlus, Pencil, Layout, Activity, BedDouble, Stethoscope, Layers, ExternalLink, CheckCircle2, AlertCircle, Loader2, ChevronDown, X, CalendarClock, CalendarCheck, Heart, Home, Leaf } from 'lucide-react';
+import { Pencil, Layout, Activity, BedDouble, Stethoscope, Layers, ExternalLink, CheckCircle2, AlertCircle, Loader2, ChevronDown, X, CalendarClock, CalendarCheck, Heart, Home, Leaf } from 'lucide-react';
 import { exportWardListPDF } from '../utils/exportWardList';
 import { toast } from '../utils/toast';
 import { NoPatients, NoSearchResults } from './ui/EmptyState';
@@ -15,6 +15,7 @@ import { buildShiftSnapshot, exportShiftHandoverPDF } from '../utils/shiftHandov
 import { countRoundedToday } from '../src/features/rounds/roundNotes';
 import TodaySchedule from './TodaySchedule';
 import PatientCard from '../src/features/ward/PatientCard';
+import AddPatientFab from '../src/features/ward/AddPatientFab';
 import OTDatePicker from './OTDatePicker';
 import { resolveEffectiveUnit } from '../utils/effectiveUnit';
 
@@ -709,16 +710,7 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
       )}
 
       {/* ─── Phone: Add patient in thumb reach, above the tab bar ─── */}
-      {showAddFab && !quickLabIp && (
-        <button
-          type="button"
-          onClick={onAddPatient}
-          className="md:hidden fixed right-4 z-30 min-h-14 px-5 flex items-center gap-2 rounded-full bg-accent hover:bg-accent-pressed active:bg-accent-pressed text-white font-semibold shadow-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
-          style={{ bottom: 'var(--fab-bottom)' }}
-        >
-          <UserPlus className="w-5 h-5" aria-hidden="true" /> Add patient
-        </button>
-      )}
+      {showAddFab && !quickLabIp && onAddPatient && <AddPatientFab onClick={onAddPatient} />}
 
       {/* ─── OT Date Picker modal ─── */}
       {assigningDateIp && onAssignDate && (() => {
