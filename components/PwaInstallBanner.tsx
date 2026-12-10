@@ -11,12 +11,15 @@
  *   detect the platform and show a manual instruction banner ("Tap Share →
  *   Add to Home Screen").
  *
- * The banner is suppressed once dismissed (14-day localStorage TTL) and
- * never shown if the app is already running in standalone mode.
+ * This is the only install prompt. On iPhone, "Show me how" opens the
+ * step-by-step guide (IosInstallModal). Closing the banner or the guide
+ * stops both for good (installPrompt.ts); never shown when already installed.
  */
 
 import React, { useEffect, useState } from 'react';
 import { X, Download, Share } from 'lucide-react';
+import IosInstallModal from './IosInstallModal';
+import { installPromptDismissed, dismissInstallPrompt } from '../src/features/install/installPrompt';
 
 // ─── platform detection ────────────────────────────────────────────────────
 
@@ -31,27 +34,6 @@ function isStandalone(): boolean {
   );
 }
 
-// ─── dismiss TTL ──────────────────────────────────────────────────────────
-
-const DISMISS_KEY = 'mediward_pwa_dismissed';
-const DISMISS_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
-
-function isDismissed(): boolean {
-  try {
-    const raw = localStorage.getItem(DISMISS_KEY);
-    if (!raw) return false;
-    return Date.now() - Number(raw) < DISMISS_TTL_MS;
-  } catch {
-    return false;
-  }
-}
-
-function saveDismiss(): void {
-  try {
-    localStorage.setItem(DISMISS_KEY, String(Date.now()));
-  } catch { /* storage unavailable — safe to ignore */ }
-}
-
 // ─── component ────────────────────────────────────────────────────────────
 
 const PwaInstallBanner: React.FC = () => {
@@ -59,10 +41,12 @@ const PwaInstallBanner: React.FC = () => {
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   // Which banner type to show: null = hidden
   const [mode, setMode] = useState<'android' | 'ios' | null>(null);
+  // iPhone: the step-by-step guide, opened from the banner
+  const [showGuide, setShowGuide] = useState(false);
 
   useEffect(() => {
     // Never show if already installed or dismissed
-    if (isStandalone() || isDismissed()) return;
+    if (isStandalone() || installPromptDismissed(localStorage)) return;
 
     if (isIos()) {
       // Show iOS manual instructions after a short delay
@@ -102,11 +86,13 @@ const PwaInstallBanner: React.FC = () => {
   };
 
   const handleDismiss = () => {
-    saveDismiss();
+    dismissInstallPrompt(localStorage);
+    setShowGuide(false);
     setMode(null);
   };
 
   if (!mode) return null;
+  if (showGuide) return <IosInstallModal onClose={handleDismiss} />;
 
   return (
     <div
@@ -145,13 +131,12 @@ const PwaInstallBanner: React.FC = () => {
                 Tap <span className="font-bold">Share</span> then{' '}
                 <span className="font-bold">"Add to Home Screen"</span> for the best bedside experience.
               </p>
-              {/* iOS Share icon hint */}
-              <div className="mt-1.5 flex items-center gap-1.5 text-teal-300">
-                <Share className="w-3.5 h-3.5" />
-                <span className="text-[10px] font-semibold tracking-wide uppercase">
-                  Tap the Share button in Safari
-                </span>
-              </div>
+              <button
+                onClick={() => setShowGuide(true)}
+                className="mt-1.5 -ml-1 min-h-11 px-1 inline-flex items-center gap-1.5 text-teal-100 text-xs font-bold underline underline-offset-2"
+              >
+                <Share className="w-3.5 h-3.5" aria-hidden="true" /> Show me how
+              </button>
             </>
           )}
         </div>
@@ -160,9 +145,9 @@ const PwaInstallBanner: React.FC = () => {
         <button
           onClick={handleDismiss}
           aria-label="Dismiss install banner"
-          className="shrink-0 p-1 text-teal-300 hover:text-white hover:bg-teal-700 rounded-lg transition-colors"
+          className="shrink-0 -m-2 min-w-11 min-h-11 flex items-center justify-center text-teal-300 hover:text-white hover:bg-teal-700 rounded-lg transition-colors"
         >
-          <X className="w-4 h-4" />
+          <X className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
     </div>
