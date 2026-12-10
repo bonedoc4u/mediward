@@ -20,6 +20,28 @@ interface Props {
   activeFilters?: ReadonlySet<SnapshotFilter>;
 }
 
+/**
+ * Which count boxes show on a phone: those with something in them, plus any
+ * that is switched on as a filter (so it can be switched off again). A row of
+ * zeros took the top of the first screen every quiet day. From md up all four
+ * always show, with "None today" under a zero.
+ */
+export function tilesShownOnPhone(
+  tiles: ReadonlyArray<{ key: SnapshotFilter; count: number }>,
+  activeFilters?: ReadonlySet<SnapshotFilter>,
+): SnapshotFilter[] {
+  return tiles.filter(t => t.count > 0 || (activeFilters?.has(t.key) ?? false)).map(t => t.key);
+}
+
+// Static class names, so Tailwind keeps them.
+const PHONE_GRID = [
+  'hidden md:grid',
+  'grid grid-cols-1',
+  'grid grid-cols-2',
+  'grid grid-cols-3',
+  'grid grid-cols-4',
+] as const;
+
 interface Tile {
   key: SnapshotFilter;
   label: string;
@@ -54,6 +76,8 @@ const HandoverSummary: React.FC<Props> = ({
     { key: 'overdueTodos', label: 'Overdue Orders', count: data.overdueTodos.length, names: firstNames(data.overdueTodos), icon: ListChecks, needsAction: data.overdueTodos.length > 0, onClick: onFilterOverdueTodos },
   ];
 
+  const phoneKeys = new Set(tilesShownOnPhone(tiles, activeFilters));
+
   const dateLabel = new Date().toLocaleDateString('en-IN', {
     weekday: 'long', day: 'numeric', month: 'short',
   });
@@ -86,18 +110,19 @@ const HandoverSummary: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Phone: four compact tiles in one row (number + label). The icon and the
-          patient names appear from md up. */}
-      <div className="grid grid-cols-4 gap-2 md:gap-3">
+      {/* Phone: only the tiles with a count (number + label), in one row. The
+          icon and the patient names appear from md up, where all four show. */}
+      <div className={`${PHONE_GRID[phoneKeys.size]} md:grid-cols-4 gap-2 md:gap-3`}>
         {tiles.map(tile => {
           const pressed = activeFilters?.has(tile.key) ?? false;
+          const onPhone = phoneKeys.has(tile.key);
           return (
             <button
               key={tile.key}
               onClick={tile.onClick}
               aria-pressed={pressed}
               aria-label={`${tile.label}: ${tile.count}. Show only these patients`}
-              className={`flex flex-col items-start min-h-14 p-2 md:p-4 rounded-card border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+              className={`${onPhone ? 'flex' : 'hidden md:flex'} flex-col items-start min-h-14 p-2 md:p-4 rounded-card border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 tile.needsAction
                   ? 'bg-vital-warning-surface border-vital-warning-border hover:border-vital-warning'
                   : 'bg-surface-card border-line hover:border-accent'
