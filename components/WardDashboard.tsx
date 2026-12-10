@@ -562,7 +562,7 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
                             title="Change planned date"
                           >
                             <CalendarCheck className="w-3.5 h-3.5" />
-                            {patient.plannedDos}
+                            {formatDayMonth(patient.plannedDos)}
                           </button>
                         ) : onAssignDate ? (
                           <button
@@ -681,7 +681,7 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
                             className="flex items-center gap-1.5 px-2 py-1 bg-accent-soft text-accent-fg border border-accent rounded text-xs font-semibold"
                           >
                             <CalendarCheck className="w-3.5 h-3.5" />
-                            {item.patient.plannedDos}
+                            {formatDayMonth(item.patient.plannedDos)}
                           </button>
                         ) : onAssignDate ? (
                           <button
