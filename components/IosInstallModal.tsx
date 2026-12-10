@@ -1,7 +1,8 @@
 /**
  * IosInstallModal.tsx
  * Step-by-step guide for installing MediWard as a PWA on iOS Safari.
- * Shown automatically on iOS if not already installed as standalone.
+ * Opened from the install banner's "Show me how" (PwaInstallBanner); never
+ * on its own, so it cannot cover the screen mid-round.
  */
 import React from 'react';
 import { X, Share, Plus, LayoutGrid } from 'lucide-react';
