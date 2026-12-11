@@ -109,8 +109,12 @@ describe('canChangePatient()', () => {
     it.each(['admin', 'resident', 'house_surgeon'] as UserRole[])('%s changes the diagnosis', role => {
       expect(canChangePatient(makeUser(role), change(['diagnosis']))).toBe(true);
     });
-    it('an editor may save a record that is not loaded on this phone (the database decides)', () => {
+    it('with no stored record to compare, an editor who may also discharge goes ahead', () => {
       expect(canChangePatient(makeUser('resident'), null)).toBe(true);
+      expect(canChangePatient(makeUser('admin'), null)).toBe(true);
+    });
+    it('with no stored record to compare, a house surgeon is refused: it might be a discharge', () => {
+      expect(canChangePatient(makeUser('house_surgeon'), null)).toBe(false);
     });
   });
 

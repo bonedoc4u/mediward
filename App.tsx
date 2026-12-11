@@ -55,7 +55,6 @@ import WriteArea from './src/features/permissions/WriteArea';
 import { NetworkBanner } from './components/NetworkBanner';
 import PwaInstallBanner from './components/PwaInstallBanner';
 import SwUpdateBanner from './components/SwUpdateBanner';
-import IosInstallModal from './components/IosInstallModal';
 import ClinicalDisclaimer, { hasAcceptedDisclaimer, hasAcceptedDisclaimerRemote, markDisclaimerAccepted } from './components/ClinicalDisclaimer';
 import ConcurrentEditModal from './components/ConcurrentEditModal';
 import LegalPage from './components/LegalPage';
@@ -332,19 +331,8 @@ const App: React.FC = () => {
     return () => { cancelled = true; clearTimeout(timeout); };
   }, [isAuthenticated, user?.id]);
 
-  // iOS PWA install prompt
-  const [showIosInstall, setShowIosInstall] = useState(false);
-  useEffect(() => {
-    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
-    const isStandalone = (window.navigator as any).standalone === true;
-    const dismissed = localStorage.getItem('mediward_ios_install_dismissed');
-    if (isIos && !isStandalone && !dismissed) {
-      // Show after 30 seconds to not be intrusive
-      const t = setTimeout(() => setShowIosInstall(true), 30_000);
-      return () => clearTimeout(t);
-    }
-    return undefined;
-  }, []);
+  // "Add to Home Screen" is offered only by PwaInstallBanner; its step-by-step
+  // iPhone guide opens from the banner (src/features/install/installPrompt.ts).
 
   // Modal State (kept local since it's UI-only)
   const [isAddPatientModalOpen, setIsAddPatientModalOpen] = useState(false);
@@ -1053,8 +1041,6 @@ const App: React.FC = () => {
         />
       )}
 
-      {/* ─── iOS Install Guide ─── */}
-      {showIosInstall && <IosInstallModal onClose={() => { setShowIosInstall(false); localStorage.setItem('mediward_ios_install_dismissed', '1'); }} />}
 
       {/* ─── SW Update Banner ─── */}
       <SwUpdateBanner />

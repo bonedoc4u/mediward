@@ -1230,8 +1230,13 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
             </div>
           )}
 
-          {/* ── Navigation footer ── */}
-          <div className="pt-2 space-y-1">
+          {/* ── Navigation footer ──
+              Pinned to the bottom of the dialog, like the header to its top:
+              on a phone the buttons were pushed past the bottom edge and
+              "Next" was half hidden until the form was scrolled (iPhone
+              check, 11 Dec 2026). The negative margins span the form's
+              padding so fields scroll cleanly underneath. */}
+          <div data-testid="add-patient-footer" className="sticky bottom-0 z-10 -mx-4 sm:-mx-6 -mb-4 sm:-mb-6 px-4 sm:px-6 pt-3 pb-4 sm:pb-6 bg-white border-t border-slate-200 space-y-1">
             <div className="flex gap-3">
               {step > 1 ? (
                 <button

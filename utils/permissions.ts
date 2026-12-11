@@ -82,16 +82,18 @@ export function isOrdersOnlyChange(change: PatientChange | null): boolean {
  *     orders and nothing else. Orders are stored inside the patient record,
  *     so "may write orders" has to be decided column by column.
  *
- * `change` is null when the record is not loaded on this phone, so there is
- * nothing to compare with. An editor may go ahead (the database makes the
- * final decision); anybody else may not.
+ * `change` is null when there is no stored record to compare with, so it
+ * cannot be told whether the save discharges the patient. Then only a user
+ * who may also discharge goes ahead; everybody else is refused. It used to
+ * let any editor through, so a house surgeon's discharge passed whenever the
+ * record was missed for a moment (found by a CI run, 11 Dec 2026). Fail closed.
  */
 export function canChangePatient(user: AuthUser | null, change: PatientChange | null): boolean {
   if (!user) return false;
 
   if (can(user, 'patient:edit')) {
-    const dischargeTouched = !!change
-      && change.statusBefore !== change.statusAfter
+    if (!change) return can(user, 'patient:discharge');
+    const dischargeTouched = change.statusBefore !== change.statusAfter
       && (change.statusBefore === 'Discharged' || change.statusAfter === 'Discharged');
     return !dischargeTouched || can(user, 'patient:discharge');
   }

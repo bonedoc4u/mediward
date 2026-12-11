@@ -13,7 +13,7 @@
  */
 
 import React, {
-  createContext, useContext, useState, useEffect,
+  createContext, useContext, useState, useEffect, useLayoutEffect,
   useCallback, useMemo, useRef,
 } from 'react';
 
@@ -832,8 +832,11 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // same table; these checks only spare the user a save that would be refused.
   // They read userRef, not `user`: several of these callbacks have fixed
   // dependency lists and would otherwise keep the user from the first render.
+  // Updated before the screen is painted, not after: the role check in
+  // updatePatient compares against this, and a tap in the gap found no record
+  // (canChangePatient then has nothing to compare with).
   const patientsRef = useRef(patients);
-  useEffect(() => { patientsRef.current = patients; }, [patients]);
+  useLayoutEffect(() => { patientsRef.current = patients; }, [patients]);
 
   const refuse = useCallback((): false => {
     toast.error(PERMISSION_DENIED_MESSAGE);
