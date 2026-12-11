@@ -130,12 +130,16 @@ test('3 · round mode → save a round note', async ({ page }) => {
 
   const note = page.getByPlaceholder('Findings and plan…');
   await expect(note).toBeVisible({ timeout: 10_000 });
+  // The round opens on the first bed of the strip; remember which one it is.
+  const firstBed = await page.getByRole('button', { name: /^Jump to / }).first().getAttribute('aria-label');
   const text = `E2E smoke round note ${new Date().toISOString()}`;
   await note.fill(text);
 
   // "Done" saves this patient's note and moves to the next bed.
   await page.getByRole('button', { name: /^Done ·/ }).click();
-  await page.getByRole('button', { name: 'Previous patient' }).click();
+  // Go back with the bed strip. (The "Previous patient" arrow ignores taps for
+  // 0.4 s after a move, on purpose, so a double tap cannot skip a bed.)
+  await page.getByRole('button', { name: firstBed!, exact: true }).click();
 
   // Back on the first patient: the server confirmed the note.
   await expect(page.getByPlaceholder('Findings and plan…')).toHaveValue(text, { timeout: 10_000 });
