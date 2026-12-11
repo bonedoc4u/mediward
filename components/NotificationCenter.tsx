@@ -4,7 +4,7 @@ import { Bell, X, CheckCheck, AlertTriangle, Droplet, ClipboardCheck, Activity, 
 import { TurnOnAlerts } from '../src/features/alerts/TurnOnAlerts';
 
 const NotificationCenter: React.FC = () => {
-  const { notifications, unreadCount, markNotificationRead, markAllRead, navigateTo, patients } = useApp();
+  const { notifications, unreadCount, markNotificationRead, markAllRead, navigateTo, patients, user, viewingHospitalId } = useApp();
   const [isOpen, setIsOpen] = useState(false);
 
   const getCategoryIcon = (cat: string) => {
@@ -76,7 +76,7 @@ const NotificationCenter: React.FC = () => {
               </div>
             </div>
 
-            <TurnOnAlerts patients={patients} />
+            <TurnOnAlerts patients={patients} hospitalId={viewingHospitalId ?? user?.hospitalId ?? ''} />
 
             {/* Notifications List */}
             <div className="overflow-y-auto flex-1">

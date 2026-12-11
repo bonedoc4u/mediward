@@ -40,6 +40,19 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
+// Tapping a critical-patient alert (services/pushNotifications.ts) brings
+// MediWard to the front, or opens it if it is closed. Before this the worker
+// had no handler, so tapping an alert did nothing.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = windows.find(c => new URL(c.url).origin === self.location.origin);
+    if (open) { await open.focus(); return; }
+    await self.clients.openWindow('/');
+  })());
+});
+
 // Once activated, take control of open clients immediately.
 clientsClaim();
 
