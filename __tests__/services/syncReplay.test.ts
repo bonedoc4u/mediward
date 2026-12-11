@@ -33,6 +33,7 @@ import {
 import {
   replaySimpleOp, drainQueue, isSimpleOp, isAuthError, isNetworkError, isRoleRefusal,
 } from '../../services/syncReplay';
+import { loadDraft, saveDraft } from '../../src/features/rounds/roundNotes';
 
 const ROUND = {
   patient_ip_no: 'TEST-001', hospital_id: 'h-1', date: '2026-11-12',
@@ -264,6 +265,48 @@ describe('replaying a queued round note', () => {
 
     expect(result.stoppedBy).toBe('network');
     expect(getQueue()[0].attempts).toBe(0);
+  });
+
+  // iPhone check, 11 Dec 2026: the phone's copy (draft) of a note sent in the
+  // background was never deleted.
+  it("deletes the phone's copy of the note once the server has it", async () => {
+    saveDraft(NOTE.date, NOTE.patient_ip_no, { text: 'Mine: wound dry. ', baseNoteAt: null });
+    enqueue('upsert_round', NOTE);
+    mockState.rpcResults = [rpcRow(false, 'Mine: wound dry.')];
+
+    await drainQueue(replaySimpleOp);
+
+    expect(loadDraft(NOTE.date, NOTE.patient_ip_no)).toBeNull();
+  });
+
+  it("deletes the phone's copy too when the note was kept together with a colleague's", async () => {
+    saveDraft(NOTE.date, NOTE.patient_ip_no, { text: 'Mine: wound dry.', baseNoteAt: null });
+    enqueue('upsert_round', NOTE);
+    mockState.rpcResults = [rpcRow(true, 'Theirs.'), rpcRow(false, 'Theirs.\n\nMine: wound dry.')];
+
+    await drainQueue(replaySimpleOp);
+
+    expect(loadDraft(NOTE.date, NOTE.patient_ip_no)).toBeNull();
+  });
+
+  it('keeps a copy with newer typing: that text is not on the server yet', async () => {
+    saveDraft(NOTE.date, NOTE.patient_ip_no, { text: 'Mine: wound dry. Plus newer typing.', baseNoteAt: null });
+    enqueue('upsert_round', NOTE);
+    mockState.rpcResults = [rpcRow(false, 'Mine: wound dry.')];
+
+    await drainQueue(replaySimpleOp);
+
+    expect(loadDraft(NOTE.date, NOTE.patient_ip_no)?.text).toBe('Mine: wound dry. Plus newer typing.');
+  });
+
+  it("keeps the phone's copy while the note is still unsent", async () => {
+    saveDraft(NOTE.date, NOTE.patient_ip_no, { text: 'Mine: wound dry.', baseNoteAt: null });
+    enqueue('upsert_round', NOTE);
+    mockState.rpcResults = [{ data: null, error: { message: 'TypeError: Failed to fetch' } }];
+
+    await drainQueue(replaySimpleOp);
+
+    expect(loadDraft(NOTE.date, NOTE.patient_ip_no)?.text).toBe('Mine: wound dry.');
   });
 
   it('an orders-only queued round is still a plain upsert and never carries queue-only keys', async () => {

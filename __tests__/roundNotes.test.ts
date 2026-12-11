@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   findTodayRound, findPreviousNote, appendPhrase, dayLabel, timeLabel, noteMeta,
   draftKey, loadDraft, saveDraft, clearDraft, combineNotes, ROUND_NOTE_MAX_LENGTH, countRoundedToday,
+  queuedNoteState, isQueuedNoteFor,
 } from '../src/features/rounds/roundNotes';
 import { DailyRound } from '../types';
 
@@ -123,5 +124,26 @@ describe('countRoundedToday — the "x of y rounded" count', () => {
 
   it('is zero for an empty ward', () => {
     expect(countRoundedToday([], TODAY)).toBe(0);
+  });
+});
+
+describe('queuedNoteState — where a note kept on the phone is now', () => {
+  const note = (ip: string, date: string) => ({ type: 'upsert_round', payload: { patient_ip_no: ip, date, round_note: 'x' } });
+  const ordersOnly = (ip: string, date: string) => ({ type: 'upsert_round', payload: { patient_ip_no: ip, date } });
+
+  it('still waiting while its note is in the queue', () => {
+    expect(queuedNoteState([note('P1', '2026-12-11')], [], 'P1', '2026-12-11')).toBe('queued');
+  });
+  it('sent once it has left the queue', () => {
+    expect(queuedNoteState([note('P2', '2026-12-11'), note('P1', '2026-12-10')], [], 'P1', '2026-12-11')).toBe('saved');
+  });
+  it('an orders-only round for the same patient does not count as the note', () => {
+    expect(queuedNoteState([ordersOnly('P1', '2026-12-11')], [], 'P1', '2026-12-11')).toBe('saved');
+  });
+  it('not saved if it was set aside', () => {
+    expect(queuedNoteState([], [note('P1', '2026-12-11')], 'P1', '2026-12-11')).toBe('dirty');
+  });
+  it('isQueuedNoteFor ignores other change types', () => {
+    expect(isQueuedNoteFor({ type: 'insert_vital', payload: { patient_ip_no: 'P1', date: '2026-12-11', round_note: 'x' } }, 'P1', '2026-12-11')).toBe(false);
   });
 });

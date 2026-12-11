@@ -130,3 +130,40 @@ export function saveDraft(date: string, ipNo: string, draft: NoteDraft): void {
 export function clearDraft(date: string, ipNo: string): void {
   try { localStorage.removeItem(draftKey(date, ipNo)); } catch { /* ignore */ }
 }
+
+/**
+ * Delete the draft for this patient and day only if it holds exactly the note
+ * that was just sent. A draft with newer typing is kept: it is not on the
+ * server yet.
+ */
+export function clearDraftIfSent(date: string, ipNo: string, sentNote: string): void {
+  const draft = loadDraft(date, ipNo);
+  if (draft && draft.text.trim() === sentNote.trim()) clearDraft(date, ipNo);
+}
+
+// ─── Queued notes ────────────────────────────────────────────────────────────
+
+/** The parts of a queued change this file needs to recognise a queued round note. */
+interface QueuedChange { type: string; payload: unknown }
+
+/** True if `change` is a round note for this patient and day (not an orders-only round). */
+export function isQueuedNoteFor(change: QueuedChange, ipNo: string, date: string): boolean {
+  if (change.type !== 'upsert_round') return false;
+  const row = change.payload as { patient_ip_no?: unknown; date?: unknown; round_note?: unknown } | null;
+  return !!row && row.patient_ip_no === ipNo && row.date === date && row.round_note !== undefined;
+}
+
+/**
+ * Where a note that was 'queued' is now, judged from the queue on the phone:
+ *  - 'queued': still waiting to be sent;
+ *  - 'dirty':  set aside after repeated refusals: not on the server, so the
+ *              doctor must see "Not saved yet" and can send it again;
+ *  - 'saved':  left the queue normally, so the server confirmed it.
+ */
+export function queuedNoteState(
+  waiting: readonly QueuedChange[], setAside: readonly QueuedChange[], ipNo: string, date: string,
+): 'queued' | 'dirty' | 'saved' {
+  if (waiting.some(c => isQueuedNoteFor(c, ipNo, date))) return 'queued';
+  if (setAside.some(c => isQueuedNoteFor(c, ipNo, date))) return 'dirty';
+  return 'saved';
+}

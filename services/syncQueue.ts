@@ -166,6 +166,7 @@ function _persist(queue: QueuedOp[]): void {
   const serialized = JSON.stringify(queue);
   _lsSet(QUEUE_KEY, serialized);
   Preferences.set({ key: QUEUE_KEY, value: serialized }).catch(() => {});
+  _notify();
 }
 
 function _persistDlq(dlq: DeadLetterOp[]): void {
@@ -173,6 +174,25 @@ function _persistDlq(dlq: DeadLetterOp[]): void {
   const serialized = JSON.stringify(dlq);
   _lsSet(DLQ_KEY, serialized);
   Preferences.set({ key: DLQ_KEY, value: serialized }).catch(() => {});
+  _notify();
+}
+
+// ─── Change listeners ────────────────────────────────────────────────────────
+// Screens that show "kept on this phone" must learn when the change leaves
+// the phone. Without this, Round Mode kept saying "Kept on this phone" after
+// the note had been sent in the background (iPhone check, 11 Dec 2026).
+const _listeners = new Set<() => void>();
+
+function _notify(): void {
+  for (const listener of [..._listeners]) {
+    try { listener(); } catch (err) { console.error('[SyncQueue] change listener failed:', err); }
+  }
+}
+
+/** Call `listener` after every change to the queue or the dead-letter queue. Returns the unsubscribe. */
+export function onQueueChange(listener: () => void): () => void {
+  _listeners.add(listener);
+  return () => { _listeners.delete(listener); };
 }
 
 // ─── Public API (synchronous — uses in-memory cache) ─────────────────────────
