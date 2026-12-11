@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { UIProvider, useUI } from '../../contexts/UIContext';
 import { ViewMode } from '../../types';
@@ -176,6 +176,30 @@ describe('UIContext — the screen and id are read from the URL at start-up', ()
   it('falls back to the dashboard for an empty URL', () => {
     window.location.hash = '';
     render(<UIProvider><RouteProbe /></UIProvider>);
+    expect(screen.getByTestId('route')).toHaveTextContent('dashboard|');
+  });
+  // Regression: after signing in from "#/login" (the landing page's Sign in
+  // button), the app thought it was on a screen called "login". The ward list
+  // still showed, but the phone "Add patient" button did not.
+  it('opens the dashboard when the URL names a sign-in screen, not a real one', () => {
+    window.location.hash = '#/login';
+    render(<UIProvider><RouteProbe /></UIProvider>);
+    expect(screen.getByTestId('route')).toHaveTextContent('dashboard|');
+  });
+
+  it('opens the dashboard for an unknown screen name, dropping its id', () => {
+    window.location.hash = '#/no-such-screen/TEST-0001';
+    render(<UIProvider><RouteProbe /></UIProvider>);
+    expect(screen.getByTestId('route')).toHaveTextContent('dashboard|');
+  });
+
+  it('moves to the dashboard when the hash changes to a non-screen later', async () => {
+    window.location.hash = '#/round-mode';
+    render(<UIProvider><RouteProbe /></UIProvider>);
+    await act(async () => {
+      window.location.hash = '#/privacy';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
     expect(screen.getByTestId('route')).toHaveTextContent('dashboard|');
   });
 });

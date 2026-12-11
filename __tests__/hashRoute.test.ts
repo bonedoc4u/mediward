@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseHashRoute } from '../utils/hashRoute';
+import { parseHashRoute, toViewMode, VIEW_MODES } from '../utils/hashRoute';
 
 describe('parseHashRoute', () => {
   // Regression: at start-up the id stayed inside the view name, which matched
@@ -23,5 +23,17 @@ describe('parseHashRoute', () => {
 
   it('treats a trailing slash as no id', () => {
     expect(parseHashRoute('#/patient/')).toEqual({ view: 'patient', params: {} });
+  });
+});
+
+describe('toViewMode', () => {
+  it('accepts every real screen', () => {
+    for (const v of VIEW_MODES) expect(toViewMode(v)).toBe(v);
+  });
+
+  it('rejects the signed-out screens and anything else', () => {
+    for (const name of ['login', 'privacy', 'terms', '', 'Dashboard', 'no-such-screen']) {
+      expect(toViewMode(name)).toBeNull();
+    }
   });
 });

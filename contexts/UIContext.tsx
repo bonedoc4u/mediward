@@ -10,7 +10,7 @@ import React, {
   useCallback, useMemo,
 } from 'react';
 import { ViewMode, AppNotification } from '../types';
-import { parseHashRoute } from '../utils/hashRoute';
+import { parseHashRoute, toViewMode } from '../utils/hashRoute';
 import { generateNotifications } from '../utils/calculations';
 import { useAuth } from './AuthContext';
 import { usePatients } from './PatientContext';
@@ -64,8 +64,10 @@ export const UIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   // Screen AND id are both read from the hash at start-up. The id used to be
   // left inside the view name here, so a reload of "#/patient/<id>" (or a link
   // to it, or Android restarting the app) fell through to the dashboard.
+  // A name that is not a screen ("#/login" after signing in, a typo) opens
+  // the ward dashboard — see toViewMode.
   const [currentView, setCurrentView] = useState<ViewMode>(
-    () => (parseHashRoute(window.location.hash).view as ViewMode) || 'dashboard',
+    () => toViewMode(parseHashRoute(window.location.hash).view) ?? 'dashboard',
   );
   const [navParams, setNavParams]             = useState<Record<string, string>>(
     () => parseHashRoute(window.location.hash).params,
@@ -78,10 +80,10 @@ export const UIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   useEffect(() => {
     const handleHashChange = () => {
       const { view, params } = parseHashRoute(window.location.hash);
-      if (view) {
-        setCurrentView(view as ViewMode);
-        setNavParams(params);
-      }
+      if (!view) return;
+      const screen = toViewMode(view);
+      setCurrentView(screen ?? 'dashboard');
+      setNavParams(screen ? params : {});
     };
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
