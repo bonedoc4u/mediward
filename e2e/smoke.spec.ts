@@ -31,6 +31,14 @@ test.beforeEach(async ({ page }) => {
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
+/**
+ * The page holds both the phone list and the desktop table; one of them is
+ * always hidden by CSS. Match only what the user can actually see.
+ */
+function seededPatient(page: Page) {
+  return page.getByText(SEEDED_PATIENT).filter({ visible: true }).first();
+}
+
 async function fillLogin(page: Page): Promise<void> {
   await page.goto('/#/login');
   await page.locator('input[type="email"]').fill(EMAIL!);
@@ -42,7 +50,7 @@ async function fillLogin(page: Page): Promise<void> {
 async function signIn(page: Page): Promise<void> {
   await fillLogin(page);
   const accept = page.getByRole('button', { name: /accept & continue/i });
-  const wardList = page.getByText(SEEDED_PATIENT).first();
+  const wardList = seededPatient(page);
   await expect(accept.or(wardList).first()).toBeVisible({ timeout: 30_000 });
   if (await accept.isVisible()) {
     await page.getByRole('checkbox').check();
@@ -65,7 +73,7 @@ test('1 · sign in → see own hospital\'s patients', async ({ page }) => {
 
   // First sign-in of this login asks for the clinical disclaimer; later ones skip it.
   const accept = page.getByRole('button', { name: /accept & continue/i });
-  const wardList = page.getByText(SEEDED_PATIENT).first();
+  const wardList = seededPatient(page);
   await expect(accept.or(wardList).first()).toBeVisible({ timeout: 30_000 });
   if (await accept.isVisible()) {
     await expect(accept).toBeDisabled();           // cannot skip without ticking the box
@@ -84,7 +92,7 @@ test('1 · sign in → see own hospital\'s patients', async ({ page }) => {
 test('2 · admit new patient → it is saved and can be opened', async ({ page }) => {
   await signIn(page);
 
-  await page.getByRole('button', { name: /add patient/i }).first().click();
+  await page.getByRole('button', { name: /add patient/i }).filter({ visible: true }).first().click();
   const form = page.getByRole('dialog', { name: 'Admit New Patient' });
   await expect(form).toBeVisible({ timeout: 10_000 });
 
@@ -108,7 +116,7 @@ test('2 · admit new patient → it is saved and can be opened', async ({ page }
 
   // Open the new patient by IP number: proves the row exists and is readable.
   await page.goto(`/#/dashboard/${ipNo}`);
-  await expect(page.getByText(name).first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(name).filter({ visible: true }).first()).toBeVisible({ timeout: 20_000 });
 });
 
 // ── SMOKE TEST 3: Save a round note ──────────────────────────────────────────
@@ -118,7 +126,7 @@ test('3 · round mode → save a round note', async ({ page }) => {
 
   await page.goto('/#/round-mode');
   await expect(page.getByRole('heading', { name: /start ward rounds/i })).toBeVisible({ timeout: 15_000 });
-  await page.getByRole('button', { name: /E2E Ward A/ }).first().click();
+  await page.getByRole('button', { name: /E2E Ward A/ }).filter({ visible: true }).first().click();
 
   const note = page.getByPlaceholder('Findings and plan…');
   await expect(note).toBeVisible({ timeout: 10_000 });
