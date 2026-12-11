@@ -142,6 +142,23 @@ textarea {
   font-size: max(16px, 1em);
 }
 
+/* ── Date and time boxes fit their column ─────────────────────────
+ * Safari on iPhone gives these inputs a built-in minimum width (the width of
+ * its own date display), which ignores width: 100%. In Admit New Patient the
+ * "Date of Admission" box stuck out past the form's right edge (iPhone check,
+ * 11 Dec 2026). Dropping the native look lets them shrink; tapping one still
+ * opens the iPhone date picker. */
+input[type="date"],
+input[type="datetime-local"],
+input[type="time"],
+input[type="month"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  max-width: 100%;
+}
+input::-webkit-date-and-time-value { text-align: left; }
+
 /* ── Active state ripple for mobile buttons ───────────────────── */
 button:active, a:active { opacity: 0.85; }
 
