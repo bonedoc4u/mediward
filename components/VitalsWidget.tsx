@@ -6,6 +6,7 @@ import { useConfig } from '../contexts/AppContext';
 import { calculateNEWS2 } from '../utils/calculations';
 import { toast } from '../utils/toast';
 import { logAuditEvent } from '../services/auditLog';
+import { showCriticalAlert } from '../services/pushNotifications';
 
 interface Props {
   vitals: VitalSigns[];
@@ -295,7 +296,7 @@ const VitalsSparklines: React.FC<{ vitals: VitalSigns[] }> = ({ vitals }) => {
 
 // ── Main Widget ────────────────────────────────────────────────────
 const VitalsWidget: React.FC<Props> = ({ vitals, onAdd, patientIpNo }) => {
-  const { user } = useAuth();
+  const { user, viewingHospitalId } = useAuth();
   const { showNews2 } = useConfig();
   const [showForm, setShowForm]   = useState(false);
   const [showAll, setShowAll]     = useState(false);
@@ -348,23 +349,15 @@ const VitalsWidget: React.FC<Props> = ({ vitals, onAdd, patientIpNo }) => {
           patientIpNo ?? 'unknown',
           `CRITICAL NEWS2 alert: score ${news2Score} — escalation triggered`,
         );
-        if ('Notification' in window) {
-          if (Notification.permission === 'granted') {
-            new Notification('CRITICAL NEWS2 ALERT', {
-              body: `NEWS2 score is ${news2Score}. Immediate escalation required.`,
-              icon: '/icon-192.png'
-            });
-          } else if (Notification.permission !== 'denied') {
-            Notification.requestPermission().then(p => {
-              if (p === 'granted') {
-                new Notification('CRITICAL NEWS2 ALERT', {
-                  body: `NEWS2 score is ${news2Score}. Immediate escalation required.`,
-                  icon: '/icon-192.png'
-                });
-              }
-            });
-          }
-        }
+        // Shown only if alerts were already turned on (bell panel). Never asks
+        // here: the old code asked after a save, and on Android its
+        // new Notification() threw inside this try, so a saved entry was
+        // reported as "Illegal constructor" and could be entered twice.
+        void showCriticalAlert(
+          'CRITICAL NEWS2 ALERT',
+          `NEWS2 score is ${news2Score}. Immediate escalation required.`,
+          { hospitalId: viewingHospitalId ?? user?.hospitalId ?? '' },
+        );
       }
 
       setForm({ ...EMPTY, timestamp: new Date().toISOString().slice(0, 16) });
