@@ -607,6 +607,9 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
 
   const handleSubmit = (e: React.SyntheticEvent) => {
     e.preventDefault();
+    // Only the last step saves. Steps 1–2 must never reach consent or save,
+    // however the submit was triggered — step 3 holds drug allergies.
+    if (step < 3) return;
     if (isSubmitting) return;
     if (!initialData && !showConsent) {
       setShowConsent(true);
@@ -1255,8 +1258,13 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
                   Cancel
                 </button>
               )}
+              {/* Separate keys make these two different buttons. Without them React
+                  reused one <button> and switched it to type="submit" while the
+                  "Next" tap was still being handled, so the browser submitted the
+                  form: Next on step 2 opened consent and skipped step 3 (allergies). */}
               {step < 3 ? (
                 <button
+                  key="next"
                   type="button"
                   onClick={() => {
                     const err = validateStep(step);
@@ -1270,6 +1278,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
                 </button>
               ) : (
                 <button
+                  key="submit"
                   type="submit"
                   disabled={isSubmitting}
                   className="flex-1 min-h-[44px] bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-bold py-2.5 rounded flex items-center justify-center gap-2"
