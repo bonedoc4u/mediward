@@ -105,7 +105,12 @@ async function compressImageBase64(
   });
 }
 
-const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData, defaultAdmissionSource, defaultDoa, viewingUnit }) => {
+const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData, defaultAdmissionSource: requestedSource, defaultDoa, viewingUnit }) => {
+  // Start from a real source only. A ward "Add patient" button once passed its
+  // click event here; the event was saved as the admission source, so the new
+  // patient could not be stored and crashed the app when opened.
+  const defaultAdmissionSource: AdmissionSource | undefined =
+    requestedSource === 'OPD' || requestedSource === 'Casualty' ? requestedSource : undefined;
   const { wards, unitOptions } = useConfig();
   const { user } = useAuth();
   const { renamePatientIpNo } = usePatients();
