@@ -665,7 +665,9 @@ const App: React.FC = () => {
           <WardDashboard
             patients={patients}
             viewMode={view === 'dashboard' ? 'home' : view as 'pending' | 'master' | 'wenthome'}
-            onAddPatient={can(user, 'patient:add') ? openAddModal : undefined}
+            // Wrapped: the ward's buttons call this as a click handler, and
+            // openAddModal's first argument would otherwise receive the event.
+            onAddPatient={can(user, 'patient:add') ? () => openAddModal() : undefined}
             onEditPatient={can(user, 'patient:edit') ? openEditModal : undefined}
             onViewPatient={(ipNo: string) => { setLastViewedPatient(ipNo); navigateTo(view, { id: ipNo }); }}
             highlightIpNo={highlightIpNo}
