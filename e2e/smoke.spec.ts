@@ -120,9 +120,34 @@ test('2 · admit new patient → it is saved and can be opened', async ({ page }
   await page.getByRole('button', { name: /consent obtained/i }).click();
   await expect(form).toBeHidden({ timeout: 15_000 });
 
-  // Open the new patient by IP number: proves the row exists and is readable.
+  // The patient's detail sheet, and the app's last-resort error screen. Opening
+  // a just-admitted patient used to crash the app: the ward "Add patient"
+  // button saved its click event as the admission source (fixed in #136).
+  const detailSheet = page.getByRole('dialog', { name: 'Patient details' });
+  const crashScreen = page.getByText('An unexpected error occurred');
+
+  // 1. The way doctors open a patient: tap it in the ward list.
+  await page.getByText(name).filter({ visible: true }).first().click();
+  await expect(detailSheet.getByText(name).first()).toBeVisible({ timeout: 15_000 });
+  await expect(crashScreen).toHaveCount(0);
+  await page.goto('/#/dashboard'); // close the sheet
+  await expect(detailSheet).toBeHidden({ timeout: 10_000 });
+
+  // 2. Reload with the on-device copy of the ward list removed, so the list
+  //    can only come from the database. The #136 bug kept a patient on screen
+  //    that was never saved; it vanished on reload.
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.includes('patients_active_cache')) localStorage.removeItem(key);
+    }
+  });
+  await page.reload();
+  await expect(seededPatient(page)).toBeVisible({ timeout: 30_000 });
+
+  // 3. Open it by its link (IP number) after the reload.
   await page.goto(`/#/dashboard/${ipNo}`);
-  await expect(page.getByText(name).filter({ visible: true }).first()).toBeVisible({ timeout: 20_000 });
+  await expect(detailSheet.getByText(name).first()).toBeVisible({ timeout: 20_000 });
+  await expect(crashScreen).toHaveCount(0);
 });
 
 // ── SMOKE TEST 3: Save a round note ──────────────────────────────────────────
