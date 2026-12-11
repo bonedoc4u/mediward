@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { useApp } from '../contexts/AppContext';
 import { Bell, X, CheckCheck, AlertTriangle, Droplet, ClipboardCheck, Activity, Info } from 'lucide-react';
+import { TurnOnAlerts } from '../src/features/alerts/TurnOnAlerts';
 
 const NotificationCenter: React.FC = () => {
-  const { notifications, unreadCount, markNotificationRead, markAllRead, navigateTo } = useApp();
+  const { notifications, unreadCount, markNotificationRead, markAllRead, navigateTo, patients } = useApp();
   const [isOpen, setIsOpen] = useState(false);
 
   const getCategoryIcon = (cat: string) => {
@@ -74,6 +75,8 @@ const NotificationCenter: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            <TurnOnAlerts patients={patients} />
 
             {/* Notifications List */}
             <div className="overflow-y-auto flex-1">

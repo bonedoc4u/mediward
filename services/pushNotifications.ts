@@ -19,9 +19,32 @@ export async function registerServiceWorker(): Promise<void> {
   }
 }
 
-/** Ask user for notification permission (once). Returns true if granted. */
+/**
+ * Whether this device can show these alerts. They are shown with
+ * `new Notification()`, which phone browsers do not support (Android Chrome
+ * throws; iPhone shows nothing), so a phone is never asked for permission it
+ * cannot use (iPhone check, 11 Dec 2026). iPads report a Mac user agent; they
+ * are told apart by their touch screen.
+ */
+export function canShowAlerts(): boolean {
+  if (typeof window === 'undefined' || !('Notification' in window)) return false;
+  const ua = navigator.userAgent;
+  const isIpad = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+  return !/Android|iPhone|iPad|iPod/i.test(ua) && !isIpad;
+}
+
+/** Where alerts stand on this device: not possible, not asked yet, allowed, or refused. */
+export function alertPermission(): NotificationPermission | 'unsupported' {
+  return canShowAlerts() ? Notification.permission : 'unsupported';
+}
+
+/**
+ * Ask for notification permission. Only ever call this from a tap on a
+ * "Turn on alerts" control, never on load: an unexplained prompt gets a
+ * reflex "Don't Allow", and the browser does not ask again. Returns true if granted.
+ */
 export async function requestNotificationPermission(): Promise<boolean> {
-  if (!('Notification' in window)) return false;
+  if (!canShowAlerts()) return false;
   if (Notification.permission === 'granted') return true;
   if (Notification.permission === 'denied') return false;
   const result = await Notification.requestPermission();
@@ -30,7 +53,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
 
 /** Show a single OS-level notification. De-duped by tag. */
 export function showCriticalAlert(title: string, body: string): void {
-  if (Notification.permission !== 'granted') return;
+  if (alertPermission() !== 'granted') return;
   try {
     new Notification(title, {
       body,
@@ -49,7 +72,7 @@ export function showCriticalAlert(title: string, body: string): void {
  * for any that haven't already been shown today.
  */
 export function checkAndNotifyAlerts(patients: Patient[]): void {
-  if (Notification.permission !== 'granted') return;
+  if (alertPermission() !== 'granted') return;
 
   const today = new Date().toISOString().split('T')[0];
   const stored = localStorage.getItem(NOTIFIED_KEY);
