@@ -109,6 +109,12 @@ test('2 · admit new patient → it is saved and can be opened', async ({ page }
   await fieldAfterLabel(page, 'Diagnosis').fill('Fake diagnosis for an automated test');
   await form.getByRole('button', { name: /next/i }).click();
 
+  // Step 3 must be on screen with no consent dialog yet. "Next" on step 2 used
+  // to submit the form in real browsers, opening consent over step 3 so the
+  // patient could be admitted without its drug allergies (fixed in #133).
+  await expect(form.getByText(/Drug Allergies/)).toBeVisible({ timeout: 5_000 });
+  await expect(page.getByRole('dialog', { name: 'Patient Data Consent' })).toHaveCount(0);
+
   // Step 3 — admit, then record consent (DPDP gate).
   await form.getByRole('button', { name: /admit patient/i }).click();
   await page.getByRole('button', { name: /consent obtained/i }).click();
