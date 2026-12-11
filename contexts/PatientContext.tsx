@@ -50,7 +50,6 @@ import {
 } from '../utils/saveConflict';
 import {
   registerServiceWorker,
-  requestNotificationPermission,
   checkAndNotifyAlerts,
 } from '../services/pushNotifications';
 import {
@@ -315,9 +314,9 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setCacheTimestamp(null);
         lastListLoadRef.current = Date.now();
 
-        registerServiceWorker()
-          .then(() => requestNotificationPermission())
-          .then(granted => { if (granted) checkAndNotifyAlerts(enriched); });
+        // Alerts only if already allowed. Permission is asked only from the
+        // notification panel's "Turn on" button, never on load.
+        registerServiceWorker().then(() => checkAndNotifyAlerts(enriched));
       })
       .catch(err => {
         console.error('[Patients] Failed to load from Supabase — serving cache:', err);
