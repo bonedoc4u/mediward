@@ -703,8 +703,9 @@ const App: React.FC = () => {
           --bottom-nav-height: 60px;
           --safe-area-top: env(safe-area-inset-top, 0px);
           --safe-area-bottom: env(safe-area-inset-bottom, 0px);
-          --content-bottom-pad: calc(var(--bottom-nav-height) + var(--safe-area-bottom) + 24px);
-          --fab-bottom: calc(var(--bottom-nav-height) + var(--safe-area-bottom) + 16px);
+          /* --install-banner-height: set by PwaInstallBanner while it shows. */
+          --content-bottom-pad: calc(var(--bottom-nav-height) + var(--safe-area-bottom) + var(--install-banner-height, 0px) + 24px);
+          --fab-bottom: calc(var(--bottom-nav-height) + var(--safe-area-bottom) + var(--install-banner-height, 0px) + 16px);
         }
         .glass-effect { background: rgba(255,255,255,0.7); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
         @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }

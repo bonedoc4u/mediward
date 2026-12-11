@@ -14,9 +14,14 @@
  * This is the only install prompt. On iPhone, "Show me how" opens the
  * step-by-step guide (IosInstallModal). Closing the banner or the guide
  * stops both for good (installPrompt.ts); never shown when already installed.
+ *
+ * While it shows, the banner publishes its height as --install-banner-height
+ * on <html>. --fab-bottom and --content-bottom-pad (App.tsx) add it, so the
+ * Add patient button and the end of the list move up above the banner instead
+ * of sitting under it (iPhone check, 11 Dec 2026).
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X, Download, Share } from 'lucide-react';
 import IosInstallModal from './IosInstallModal';
 import { installPromptDismissed, dismissInstallPrompt } from '../src/features/install/installPrompt';
@@ -34,6 +39,26 @@ function isStandalone(): boolean {
   );
 }
 
+export const BANNER_HEIGHT_VAR = '--install-banner-height';
+
+/** Keep --install-banner-height equal to the element's height while it is on screen. */
+function usePublishHeight(ref: React.RefObject<HTMLElement | null>, active: boolean): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const root = document.documentElement;
+    if (!active || !el) return;
+    // offsetHeight is 0 while hidden (md:hidden on tablets and computers).
+    const publish = () => root.style.setProperty(BANNER_HEIGHT_VAR, `${el.offsetHeight}px`);
+    publish();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(publish) : null;
+    observer?.observe(el);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty(BANNER_HEIGHT_VAR);
+    };
+  }, [ref, active]);
+}
+
 // ─── component ────────────────────────────────────────────────────────────
 
 const PwaInstallBanner: React.FC = () => {
@@ -43,6 +68,8 @@ const PwaInstallBanner: React.FC = () => {
   const [mode, setMode] = useState<'android' | 'ios' | null>(null);
   // iPhone: the step-by-step guide, opened from the banner
   const [showGuide, setShowGuide] = useState(false);
+  const bannerRef = useRef<HTMLDivElement>(null);
+  usePublishHeight(bannerRef, !!mode && !showGuide);
 
   useEffect(() => {
     // Never show if already installed or dismissed
@@ -96,7 +123,9 @@ const PwaInstallBanner: React.FC = () => {
 
   return (
     <div
-      className="md:hidden fixed bottom-[calc(56px+env(safe-area-inset-bottom))] left-0 right-0 z-[45] px-3 pb-2"
+      ref={bannerRef}
+      className="md:hidden fixed left-0 right-0 z-[45] px-3 pb-2"
+      style={{ bottom: 'calc(var(--bottom-nav-height) + var(--safe-area-bottom))' }}
       role="banner"
       aria-live="polite"
     >

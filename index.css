@@ -72,8 +72,9 @@
   --safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --safe-area-left: env(safe-area-inset-left, 0px);
   --safe-area-right: env(safe-area-inset-right, 0px);
-  --content-bottom-pad: calc(var(--bottom-nav-height) + var(--safe-area-bottom) + 16px);
-  --fab-bottom: calc(var(--bottom-nav-height) + var(--safe-area-bottom) + 16px);
+  /* --install-banner-height: set by PwaInstallBanner while it shows. */
+  --content-bottom-pad: calc(var(--bottom-nav-height) + var(--safe-area-bottom) + var(--install-banner-height, 0px) + 16px);
+  --fab-bottom: calc(var(--bottom-nav-height) + var(--safe-area-bottom) + var(--install-banner-height, 0px) + 16px);
 }
 
 /* ── Dynamic viewport height ──────────────────────────────────── */
