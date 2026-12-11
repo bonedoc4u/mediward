@@ -20,6 +20,7 @@ import PatientActionBar from '../src/features/patient/PatientActionBar';
 import { findTodayRound } from '../src/features/rounds/roundNotes';
 import { formatDayMonth, todayYmd } from '../utils/dates';
 import DateBottomSheet from './ui/DateBottomSheet';
+import { withSurgeryDate, withoutSurgeryDate } from '../src/features/patient/surgeryDate';
 import ErrorBoundary from './ErrorBoundary';
 import DemographicsSection from './patient/DemographicsSection';
 import ComorbiditiesSection from './patient/ComorbiditiesSection';
@@ -765,8 +766,11 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
           onSave={val => updatePatient(
             editingDate === 'doa'
               ? { ...patient, doa: val || undefined } as Parameters<typeof updatePatient>[0]
-              : { ...patient, dos: val || undefined, plannedDos: undefined },
+              : withSurgeryDate(patient, val),
           )}
+          // DOA is required; only a DOS set by mistake can be cleared.
+          onClear={editingDate === 'dos' ? () => updatePatient(withoutSurgeryDate(patient)) : undefined}
+          clearConfirm="Clear the date of surgery? The post-op day count will stop."
           onClose={() => setEditingDate(null)}
         />
       )}

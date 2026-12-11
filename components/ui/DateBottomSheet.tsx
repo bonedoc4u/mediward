@@ -15,10 +15,18 @@ interface Props {
   onClose: () => void;
   /** Defaults to today — pass a future date (or omit the cap) for planning ahead. */
   max?: string;
+  /**
+   * Offer a "Clear date" button (shown only while a date is set). It asks
+   * for confirmation first: `clearConfirm` says what clearing will change.
+   */
+  onClear?: () => void;
+  clearConfirm?: string;
 }
 
-const DateBottomSheet: React.FC<Props> = ({ label, value, onSave, onClose, max = todayYmd() }) => {
+const DateBottomSheet: React.FC<Props> = ({ label, value, onSave, onClose, max = todayYmd(), onClear, clearConfirm }) => {
   const [date, setDate] = useState(value);
+  const [confirmingClear, setConfirmingClear] = useState(false);
+  const canClear = !!onClear && !!value;
   return (
     <div className="fixed inset-0 z-[80] flex flex-col justify-end sm:items-center sm:justify-center sm:p-4">
       <div className="absolute inset-0 bg-black/50" onClick={onClose} />
@@ -45,6 +53,36 @@ const DateBottomSheet: React.FC<Props> = ({ label, value, onSave, onClose, max =
         >
           Confirm Date
         </button>
+        {canClear && !confirmingClear && (
+          <button
+            type="button"
+            onClick={() => setConfirmingClear(true)}
+            className="mt-2 w-full min-h-11 py-2.5 text-sm font-semibold text-vital-critical-fg rounded-2xl hover:bg-vital-critical-surface transition-colors"
+          >
+            Clear date
+          </button>
+        )}
+        {canClear && confirmingClear && (
+          <div role="alertdialog" aria-label={`Clear ${label}?`} className="mt-3 p-3 rounded-2xl border border-vital-critical-border bg-vital-critical-surface">
+            <p className="text-sm text-ink mb-3">{clearConfirm ?? `Clear the ${label.toLowerCase()}?`}</p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmingClear(false)}
+                className="flex-1 min-h-11 py-2.5 text-sm font-semibold text-ink bg-surface-card border border-line rounded-xl"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => { onClear?.(); onClose(); }}
+                className="flex-1 min-h-11 py-2.5 text-sm font-bold text-white bg-vital-critical rounded-xl"
+              >
+                Yes, clear
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
