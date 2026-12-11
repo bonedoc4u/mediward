@@ -1,13 +1,27 @@
 /**
+ * Critical-patient alerts.
+ *
  * Regression (iPhone check, 11 Dec 2026): MediWard asked for notification
- * permission straight after sign-in, unexplained — and on phones, where these
- * alerts cannot show at all. Now it never asks on its own: only a tap on
- * "Turn on" in the notification panel asks, and only on a computer.
+ * permission straight after sign-in, unexplained. Now it never asks on its
+ * own: only a tap on "Turn on" in the notification panel asks.
+ *
+ * Phones (11 Dec 2026): alerts used `new Notification()`, which Android Chrome
+ * refuses and iPhone ignores, so phones had no alerts. They are now shown
+ * through the service worker. Every alert stays within one hospital.
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { canShowAlerts, alertPermission, requestNotificationPermission, checkAndNotifyAlerts } from '../../services/pushNotifications';
+import { Patient, PatientStatus, PacStatus, Gender } from '../../types';
+import { todayYmd } from '../../utils/dates';
+
+const native = vi.hoisted(() => ({ isNative: false }));
+vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => native.isNative } }));
+
+import {
+  canShowAlerts, alertPermission, requestNotificationPermission, checkAndNotifyAlerts,
+  showCriticalAlert, clearShownAlerts, needsHomeScreenForAlerts,
+} from '../../services/pushNotifications';
 import { TurnOnAlerts } from '../../src/features/alerts/TurnOnAlerts';
 
 const UA = {
@@ -16,49 +30,199 @@ const UA = {
   android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
 };
 
-function device(ua: string, { permission = 'default' as NotificationPermission, touch = 0 } = {}) {
+interface Shown { title: string; options: NotificationOptions; close: ReturnType<typeof vi.fn>; data: unknown }
+
+/**
+ * A device: its user agent, whether the browser has notifications at all
+ * (iPhone Safari outside the Home Screen app has none), whether it has a
+ * service worker, and the permission so far.
+ */
+function device(ua: string, {
+  permission = 'default' as NotificationPermission,
+  touch = 0,
+  notifications = true,
+  serviceWorker = true,
+  constructorThrows = false,
+} = {}) {
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ua);
   // jsdom has no maxTouchPoints; define it for this test.
   Object.defineProperty(navigator, 'maxTouchPoints', { value: touch, configurable: true });
+
   const requestPermission = vi.fn().mockResolvedValue('granted');
-  const N = Object.assign(vi.fn(), { permission, requestPermission });
-  vi.stubGlobal('Notification', N);
-  return { requestPermission, N };
+  const N = Object.assign(
+    vi.fn(function () { if (constructorThrows) throw new TypeError('Illegal constructor'); }),
+    { permission, requestPermission },
+  );
+  if (notifications) vi.stubGlobal('Notification', N);
+  else delete (window as { Notification?: unknown }).Notification;
+
+  const shown: Shown[] = [];
+  const reg = {
+    active: {},
+    showNotification: vi.fn(async (title: string, options: NotificationOptions) => {
+      const n: Shown = { title, options, data: options.data, close: vi.fn() };
+      n.close.mockImplementation(() => { shown.splice(shown.indexOf(n), 1); });
+      shown.push(n);
+    }),
+    getNotifications: vi.fn(async () => [...shown]),
+  };
+  if (serviceWorker) {
+    Object.defineProperty(navigator, 'serviceWorker', {
+      value: { getRegistration: vi.fn().mockResolvedValue(reg), ready: Promise.resolve(reg), register: vi.fn() },
+      configurable: true,
+    });
+  } else {
+    delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+  }
+  return { requestPermission, N, reg, shown };
 }
 
-beforeEach(() => { localStorage.clear(); });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+const patient = (o: Partial<Patient> = {}): Patient => ({
+  ipNo: 'TEST-01', name: 'Fake Patient A', mobile: '', age: 68, gender: Gender.Female, ward: 'Female Ward', bed: '04',
+  diagnosis: '# NOF', comorbidities: [], doa: '2026-11-10', hospitalId: 'h-1', version: 1,
+  pacStatus: PacStatus.Pending, patientStatus: PatientStatus.Fit, procedure: 'DHS', dos: todayYmd(),
+  dailyRounds: [], investigations: [], labResults: [], todos: [],
+  ...o,
+});
 
-describe('canShowAlerts — only where these alerts can actually appear', () => {
+beforeEach(() => { localStorage.clear(); native.isNative = false; });
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+});
+
+describe('canShowAlerts — only where an alert can actually appear', () => {
   it('a computer: yes', () => { device(UA.mac); expect(canShowAlerts()).toBe(true); });
-  it('an iPhone: no', () => { device(UA.iphone); expect(canShowAlerts()).toBe(false); });
-  it('an Android phone: no', () => { device(UA.android); expect(canShowAlerts()).toBe(false); });
-  it('an iPad (reports a Mac user agent, has a touch screen): no', () => {
+  it('an Android phone (service worker): yes', () => { device(UA.android); expect(canShowAlerts()).toBe(true); });
+  it('the iPhone Home Screen app (iOS 16.4+): yes', () => { device(UA.iphone); expect(canShowAlerts()).toBe(true); });
+  it('an iPad (Mac user agent, touch screen) with a service worker: yes', () => {
     device(UA.mac, { touch: 5 });
+    expect(canShowAlerts()).toBe(true);
+  });
+  it('a phone without a service worker: no (it cannot use new Notification)', () => {
+    device(UA.android, { serviceWorker: false });
     expect(canShowAlerts()).toBe(false);
   });
-  it('a browser without notifications: no, and nothing breaks', () => {
-    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(UA.mac);
-    vi.stubGlobal('Notification', undefined);
-    delete (window as { Notification?: unknown }).Notification;
+  it('the Android app from the store (Capacitor): no', () => {
+    device(UA.android);
+    native.isNative = true;
+    expect(canShowAlerts()).toBe(false);
+    expect(needsHomeScreenForAlerts()).toBe(false);
+  });
+  it('a browser without notifications: no, and nothing breaks', async () => {
+    device(UA.mac, { notifications: false });
     expect(canShowAlerts()).toBe(false);
     expect(alertPermission()).toBe('unsupported');
-    expect(() => checkAndNotifyAlerts([])).not.toThrow();
+    await expect(checkAndNotifyAlerts([patient()], 'h-1')).resolves.toBeUndefined();
+  });
+});
+
+describe('needsHomeScreenForAlerts', () => {
+  it('an iPhone in a Safari tab (no notifications there): yes', () => {
+    device(UA.iphone, { notifications: false });
+    expect(needsHomeScreenForAlerts()).toBe(true);
+  });
+  it('the iPhone Home Screen app, a computer or Android: no', () => {
+    device(UA.iphone);
+    expect(needsHomeScreenForAlerts()).toBe(false);
+    device(UA.mac, { notifications: false });
+    expect(needsHomeScreenForAlerts()).toBe(false);
+    device(UA.android);
+    expect(needsHomeScreenForAlerts()).toBe(false);
   });
 });
 
 describe('requestNotificationPermission', () => {
-  it('never asks on a phone', async () => {
-    const { requestPermission } = device(UA.iphone);
+  it('asks on a phone that can show alerts', async () => {
+    const { requestPermission } = device(UA.android);
+    expect(await requestNotificationPermission()).toBe(true);
+    expect(requestPermission).toHaveBeenCalledTimes(1);
+  });
+  it('never asks where alerts cannot show', async () => {
+    const { requestPermission } = device(UA.android, { serviceWorker: false });
     expect(await requestNotificationPermission()).toBe(false);
     expect(requestPermission).not.toHaveBeenCalled();
   });
 });
 
+describe('showCriticalAlert — through the service worker', () => {
+  it('on Android: shows through the service worker, never new Notification (which throws there)', async () => {
+    const { reg, N } = device(UA.android, { permission: 'granted', constructorThrows: true });
+    await expect(showCriticalAlert('T', 'B', { hospitalId: 'h-1' })).resolves.toBeUndefined();
+    expect(reg.showNotification).toHaveBeenCalledWith('T', expect.objectContaining({ body: 'B', data: { hospitalId: 'h-1' } }));
+    expect(N).not.toHaveBeenCalled();
+  });
+  it('a computer without a service worker falls back to new Notification', async () => {
+    const { N } = device(UA.mac, { permission: 'granted', serviceWorker: false });
+    await showCriticalAlert('T', 'B', { hospitalId: 'h-1' });
+    expect(N).toHaveBeenCalledTimes(1);
+  });
+  it('shows nothing unless allowed', async () => {
+    const { reg } = device(UA.android, { permission: 'default' });
+    await showCriticalAlert('T', 'B', { hospitalId: 'h-1' });
+    expect(reg.showNotification).not.toHaveBeenCalled();
+  });
+});
+
+describe('checkAndNotifyAlerts — one hospital only', () => {
+  it("shows this hospital's critical patient by ward and bed, never by name", async () => {
+    const { shown } = device(UA.iphone, { permission: 'granted' });
+    await checkAndNotifyAlerts([patient()], 'h-1');
+    expect(shown).toHaveLength(1);
+    expect(shown[0].title).toContain('Female Ward');
+    expect(shown[0].title).toContain('Bed 04');
+    expect(shown[0].title + shown[0].options.body).not.toContain('Fake Patient A');
+    expect(shown[0].data).toEqual({ hospitalId: 'h-1' });
+  });
+
+  it("never shows another hospital's patient, or one with no hospital", async () => {
+    const { shown } = device(UA.android, { permission: 'granted' });
+    await checkAndNotifyAlerts([
+      patient({ ipNo: 'OTHER-1', hospitalId: 'h-2', bed: '99' }),
+      patient({ ipNo: 'NONE-1', hospitalId: undefined, bed: '98' }),
+    ], 'h-1');
+    expect(shown).toHaveLength(0);
+  });
+
+  it('shows nothing when no hospital is known', async () => {
+    const { shown } = device(UA.android, { permission: 'granted' });
+    await checkAndNotifyAlerts([patient()], '');
+    expect(shown).toHaveLength(0);
+  });
+
+  it('shows each alert once a day; the same IP number in another hospital is a different patient', async () => {
+    const { shown } = device(UA.android, { permission: 'granted' });
+    await checkAndNotifyAlerts([patient()], 'h-1');
+    await checkAndNotifyAlerts([patient()], 'h-1');
+    expect(shown).toHaveLength(1);
+    await checkAndNotifyAlerts([patient({ hospitalId: 'h-2' })], 'h-2');
+    expect(shown).toHaveLength(2);
+  });
+});
+
+describe('clearShownAlerts', () => {
+  it("a hospital switch closes only the other hospitals' alerts; sign-out closes all", async () => {
+    const { shown } = device(UA.android, { permission: 'granted' });
+    await showCriticalAlert('A', 'a', { hospitalId: 'h-1' });
+    await showCriticalAlert('B', 'b', { hospitalId: 'h-2' });
+
+    await clearShownAlerts('h-2');
+    expect(shown.map(n => n.title)).toEqual(['B']);
+
+    await clearShownAlerts();
+    expect(shown).toHaveLength(0);
+  });
+  it('does nothing (and does not throw) without a service worker', async () => {
+    device(UA.mac, { serviceWorker: false });
+    await expect(clearShownAlerts()).resolves.toBeUndefined();
+  });
+});
+
 describe('TurnOnAlerts — asks only when tapped', () => {
-  it('on a computer not yet asked: shows "Turn on" and asks only on the tap', async () => {
-    const { requestPermission, N } = device(UA.mac);
-    render(<TurnOnAlerts patients={[]} />);
+  it('on a phone not yet asked: shows "Turn on" and asks only on the tap', async () => {
+    const { requestPermission, N, shown } = device(UA.android);
+    render(<TurnOnAlerts patients={[patient()]} hospitalId="h-1" />);
     expect(requestPermission).not.toHaveBeenCalled();
 
     requestPermission.mockImplementation(async () => { N.permission = 'granted'; return 'granted'; });
@@ -66,21 +230,29 @@ describe('TurnOnAlerts — asks only when tapped', () => {
 
     expect(requestPermission).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();   // done: the row goes away
+    expect(shown).toHaveLength(1);                                          // and today's alert shows
   });
 
-  it('is not shown on a phone', () => {
-    device(UA.iphone);
-    render(<TurnOnAlerts patients={[]} />);
-    expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
+  it('on a computer: the same', async () => {
+    device(UA.mac);
+    render(<TurnOnAlerts patients={[]} hospitalId="h-1" />);
+    expect(screen.getByRole('button', { name: 'Turn on' })).toBeInTheDocument();
+  });
+
+  it('on an iPhone in Safari: explains Add to Home Screen, with no button', () => {
+    device(UA.iphone, { notifications: false });
+    render(<TurnOnAlerts patients={[]} hospitalId="h-1" />);
+    expect(screen.getByText(/Add to Home Screen/)).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('is not shown once alerts are allowed or refused', () => {
-    device(UA.mac, { permission: 'granted' });
-    const { unmount } = render(<TurnOnAlerts patients={[]} />);
+    device(UA.android, { permission: 'granted' });
+    const { unmount } = render(<TurnOnAlerts patients={[]} hospitalId="h-1" />);
     expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
     unmount();
-    device(UA.mac, { permission: 'denied' });
-    render(<TurnOnAlerts patients={[]} />);
+    device(UA.android, { permission: 'denied' });
+    render(<TurnOnAlerts patients={[]} hospitalId="h-1" />);
     expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
   });
 });

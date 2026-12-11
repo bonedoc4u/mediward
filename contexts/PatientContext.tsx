@@ -51,6 +51,7 @@ import {
 import {
   registerServiceWorker,
   checkAndNotifyAlerts,
+  clearShownAlerts,
 } from '../services/pushNotifications';
 import {
   saveActiveCache, loadActiveCache,
@@ -217,6 +218,14 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Effective hospitalId for cache scoping: superadmin viewing another hospital uses their target.
   const effectiveHospitalId = viewingHospitalId ?? user?.hospitalId ?? '';
 
+  // Alerts already on this device's screen belong to one hospital. On a
+  // hospital switch, close the other hospitals' alerts; on sign-out (or any
+  // expiry that clears the user), close them all, so the next user of a
+  // shared ward phone never sees them on the lock screen.
+  useEffect(() => {
+    void clearShownAlerts(user ? effectiveHospitalId : undefined);
+  }, [user?.id, effectiveHospitalId]);
+
   // For admins, the unit picker result overrides user.unit (which is null for admin = all units).
   // 'all' → no filter; a specific unit string → filter to that unit.
   const effectiveUnit = resolveEffectiveUnit(user?.role, selectedUnit, user?.unit);
@@ -316,7 +325,8 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
         // Alerts only if already allowed. Permission is asked only from the
         // notification panel's "Turn on" button, never on load.
-        registerServiceWorker().then(() => checkAndNotifyAlerts(enriched));
+        // Only this hospital's patients can alert (see checkAndNotifyAlerts).
+        registerServiceWorker().then(() => checkAndNotifyAlerts(enriched, effectiveHospitalId));
       })
       .catch(err => {
         console.error('[Patients] Failed to load from Supabase — serving cache:', err);

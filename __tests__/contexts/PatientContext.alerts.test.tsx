@@ -14,12 +14,12 @@ const mocks = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }));
 
+const authState = vi.hoisted(() => ({
+  user: { id: 'u-1', name: 'Test Resident', email: 'r@test', role: 'resident', hospitalId: 'h-1', sessionExpiry: Date.now() + 1e6 } as Record<string, unknown> | null,
+  viewingHospitalId: null as string | null,
+}));
 vi.mock('../../contexts/AuthContext', () => ({
-  useAuth: () => ({
-    user: { id: 'u-1', name: 'Test Resident', email: 'r@test', role: 'resident', hospitalId: 'h-1', sessionExpiry: Date.now() + 1e6 },
-    viewingHospitalId: null,
-    selectedUnit: null,
-  }),
+  useAuth: () => ({ user: authState.user, viewingHospitalId: authState.viewingHospitalId, selectedUnit: null }),
 }));
 vi.mock('../../lib/supabase', () => {
   const channel: Record<string, unknown> = {};
@@ -42,6 +42,7 @@ const push = vi.hoisted(() => ({
   registerServiceWorker: vi.fn().mockResolvedValue(undefined),
   requestNotificationPermission: vi.fn().mockResolvedValue(true),
   checkAndNotifyAlerts: vi.fn(),
+  clearShownAlerts: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../../services/pushNotifications', () => push);
 vi.mock('../../utils/toast', () => ({ toast: mocks.toast }));
@@ -94,5 +95,39 @@ describe('PatientContext — loading the ward list', () => {
 
     expect(push.requestNotificationPermission).not.toHaveBeenCalled();
     expect(push.checkAndNotifyAlerts).toHaveBeenCalled();
+  });
+
+  it("checks alerts only for the signed-in user's hospital", async () => {
+    await renderWard();
+    await act(async () => { await Promise.resolve(); });
+    expect(push.checkAndNotifyAlerts).toHaveBeenCalledWith(expect.any(Array), 'h-1');
+  });
+});
+
+describe('PatientContext — alerts already on screen', () => {
+  const USER = { id: 'u-1', name: 'Test Resident', email: 'r@test', role: 'resident', hospitalId: 'h-1', sessionExpiry: Date.now() + 1e6 };
+  beforeEach(() => { authState.user = { ...USER }; authState.viewingHospitalId = null; });
+
+  it("keeps only this hospital's alerts; a hospital switch closes the old hospital's", async () => {
+    mocks.fetchActivePatientsPage.mockResolvedValue({ patients: [basePatient], hasMore: false });
+    const { rerender } = render(<PatientProvider><Harness /></PatientProvider>);
+    await screen.findByText('1');
+    expect(push.clearShownAlerts).toHaveBeenLastCalledWith('h-1');
+
+    authState.viewingHospitalId = 'h-2';
+    rerender(<PatientProvider><Harness /></PatientProvider>);
+    await act(async () => { await Promise.resolve(); });
+    expect(push.clearShownAlerts).toHaveBeenLastCalledWith('h-2');
+  });
+
+  it('signing out closes every alert', async () => {
+    mocks.fetchActivePatientsPage.mockResolvedValue({ patients: [basePatient], hasMore: false });
+    const { rerender } = render(<PatientProvider><Harness /></PatientProvider>);
+    await screen.findByText('1');
+
+    authState.user = null;
+    rerender(<PatientProvider><Harness /></PatientProvider>);
+    await act(async () => { await Promise.resolve(); });
+    expect(push.clearShownAlerts).toHaveBeenLastCalledWith(undefined);
   });
 });

@@ -47,6 +47,7 @@ vi.mock('../../services/pushNotifications', () => ({
   registerServiceWorker: vi.fn().mockResolvedValue(undefined),
   requestNotificationPermission: vi.fn().mockResolvedValue(false),
   checkAndNotifyAlerts: vi.fn(),
+  clearShownAlerts: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../../utils/toast', () => ({ toast: mocks.toast }));
 vi.mock('../../utils/capacitorInit', () => ({ hapticSuccess: vi.fn() }));
