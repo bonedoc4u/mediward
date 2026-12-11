@@ -61,6 +61,7 @@ import { supabase } from '../lib/supabase';
 import { toast } from '../utils/toast';
 import { hapticSuccess } from '../utils/capacitorInit';
 import { useAuth } from './AuthContext';
+import { useQueueRetry } from '../hooks/useQueueRetry';
 
 /** Where a round is after saveRound(). See PatientContextType.saveRound. */
 export type RoundSaveResult =
@@ -354,11 +355,14 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Keep a ref so the visibilitychange and startup handlers always call the
   // latest version without stale closures (the effect deps array stays []).
   const handleOnlineRef = useRef<() => Promise<void>>(async () => {});
+  // The same sync without the "Syncing…" / "couldn't sync" notices, for retries
+  // nobody asked for (the timer below, live updates reconnecting).
+  const quietSyncRef = useRef<() => Promise<void>>(async () => {});
   // Show the DLQ alert at most once per session so it doesn't re-fire on every tab-focus.
   const dlqAlertedRef = useRef(false);
 
   useEffect(() => {
-    const handleOnline = async () => {
+    const sync = async (quiet: boolean) => {
       if (!navigator.onLine) return;
       // Don't attempt sync before the user session is loaded — hospitalId would
       // be undefined, causing every queued op to fail immediately.
@@ -406,7 +410,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       if (queue.length === 0) return;
 
-      toast.info(`Syncing ${queue.length} offline change${queue.length > 1 ? 's' : ''}…`);
+      if (!quiet) toast.info(`Syncing ${queue.length} offline change${queue.length > 1 ? 's' : ''}…`);
 
       // Sends one queued change. MUST throw unless the server confirmed it —
       // drainQueue() removes a change from the phone only when this resolves.
@@ -527,12 +531,14 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
             } catch { /* BroadcastChannel not supported (iOS 14-) */ }
           })
           .catch(() => {/* stay on current state */});
-      } else {
+      } else if (!quiet) {
         toast.warning(`${remaining} change${remaining > 1 ? 's' : ''} couldn't sync. Will retry later.`);
       }
     };
 
+    const handleOnline = () => sync(false);
     handleOnlineRef.current = handleOnline;
+    quietSyncRef.current = () => sync(true);
 
     // Also sync when app returns to foreground (covers the case where the
     // device was already online — the 'online' event never fires then).
@@ -558,6 +564,9 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
+
+  // Retry what is waiting even when no event says the connection is back.
+  useQueueRetry(() => { void quietSyncRef.current(); });
 
   // ─── BroadcastChannel: sync across tabs on the same device ───
   // When one tab successfully syncs (comes back online), notify other open
@@ -680,6 +689,10 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
             retryDelay = 2000; // reset backoff on success
             setRealtimeStatus('connected');
             toast.dismiss('rt-conn'); // clear any "connection lost" banner
+            // Live updates got through, so the server is reachable: send what
+            // is waiting on this phone now. The phone may never have gone
+            // "offline" (ward Wi-Fi without internet), so no 'online' event comes.
+            void quietSyncRef.current();
           }
           if ((status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') && !destroyed) {
             setRealtimeStatus('reconnecting');
