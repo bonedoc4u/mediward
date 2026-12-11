@@ -16,8 +16,9 @@ import { DailyRound, Patient } from '../../../types';
 import type { RoundSaveResult } from '../../../contexts/PatientContext';
 import type { RoundNoteStamp } from '../../../services/roundsService';
 import { toast } from '../../../utils/toast';
+import { getDeadLetterQueue, getQueue, onQueueChange } from '../../../services/syncQueue';
 import {
-  NoteSaveState, clearDraft, combineNotes, findPreviousNote, findTodayRound, loadDraft, saveDraft,
+  NoteSaveState, clearDraft, combineNotes, findPreviousNote, findTodayRound, loadDraft, queuedNoteState, saveDraft,
 } from './roundNotes';
 
 type SaveRound = (
@@ -83,6 +84,34 @@ export function useRoundNote(
     }
   }, [patient?.ipNo, today]);
 
+  // A note kept on this phone is sent later, in the background. Follow it:
+  // when it leaves the queue the label must change, or the doctor sees
+  // "Kept on this phone" for a note the server already has and types it again.
+  // (The replay itself deletes the phone's copy of the note.)
+  // Only notes actually seen waiting in the queue are followed, so "saved" is
+  // never inferred for a note that was not there to begin with.
+  const watchedRef = useRef<Set<string>>(new Set());
+  const settleQueued = () => {
+    const done: Record<string, 'dirty' | 'saved'> = {};
+    for (const ip of watchedRef.current) {
+      const now = queuedNoteState(getQueue(), getDeadLetterQueue(), ip, today);
+      if (now === 'queued') continue;
+      watchedRef.current.delete(ip);
+      if (now === 'saved') delete baseRef.current[ip];
+      done[ip] = now;
+    }
+    if (Object.keys(done).length === 0) return;
+    // A note typed again since then is 'dirty' and stays so.
+    setStates(prev => {
+      const next = { ...prev };
+      for (const [ip, st] of Object.entries(done)) if (prev[ip] === 'queued') next[ip] = st;
+      return next;
+    });
+  };
+  const settleQueuedRef = useRef(settleQueued);
+  settleQueuedRef.current = settleQueued;
+  useEffect(() => onQueueChange(() => settleQueuedRef.current()), []);
+
   // The server copy CHANGED for the patient on screen while nothing unsent is
   // in the box (our own save came back, or a refresh brought a colleague's
   // note): show it. Never on mount or patient change — the effect above owns those.
@@ -141,6 +170,7 @@ export function useRoundNote(
         setState(ip, 'saved');
       } else if (result.status === 'queued') {
         setState(ip, 'queued');
+        if (queuedNoteState(getQueue(), getDeadLetterQueue(), ip, today) === 'queued') watchedRef.current.add(ip);
       } else {
         // Refused: a colleague's note is on the server. Ours stays on the
         // phone; whatever is saved next is saved against THEIR version.

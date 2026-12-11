@@ -19,7 +19,7 @@ import {
   QueuedOp, QueuedOpType, getRetryableQueue, dequeue, incrementAttempts, moveToDeadLetter,
 } from './syncQueue';
 import { saveRoundChecked, toColumns, type RoundRowWrite } from './roundsService';
-import { combineNotes } from '../src/features/rounds/roundNotes';
+import { clearDraftIfSent, combineNotes } from '../src/features/rounds/roundNotes';
 import { isPatientGoneError } from '../utils/saveConflict';
 
 /** Returns true when the error indicates an expired/invalid JWT session. */
@@ -89,13 +89,18 @@ async function replayRound(row: RoundRowWrite): Promise<void> {
   const hospitalId = row.hospital_id ?? undefined;
 
   const first = await saveRoundChecked(row.patient_ip_no, hospitalId, round, row.base_note_at ?? null);
-  if (first.status === 'saved') return;
+  if (first.status === 'saved') {
+    clearDraftIfSent(row.date, row.patient_ip_no, row.round_note);
+    return;
+  }
 
   const both = { ...round, roundNote: combineNotes(first.server.roundNote, row.round_note) };
   const second = await saveRoundChecked(row.patient_ip_no, hospitalId, both, first.server.roundNoteAt ?? null);
   if (second.status === 'conflict') {
     throw new Error('upsert_round: the note changed again while merging — will retry');
   }
+  // Our text is on the server (inside the combined note): the phone's copy can go.
+  clearDraftIfSent(row.date, row.patient_ip_no, row.round_note);
 }
 
 /**
