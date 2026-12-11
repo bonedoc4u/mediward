@@ -20,3 +20,7 @@ yarn.lock
 # Vitest coverage report output
 coverage/
 supabase/.branches/
+
+# Playwright output
+playwright-report/
+test-results/

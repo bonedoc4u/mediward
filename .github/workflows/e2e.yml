@@ -1,0 +1,135 @@
+# .github/workflows/e2e.yml
+#
+# Browser smoke tests on every pull request: sign in, admit a patient, save a
+# round note — in WebKit (Safari's engine) at iPhone 14 size and in Desktop
+# Chrome. Doctors mostly use MediWard on iPhones during rounds, and nothing
+# else in CI runs Safari's engine.
+#
+# Everything runs inside the CI machine and is thrown away afterwards: a local
+# Supabase built from supabase/migrations/, clearly fake data from
+# supabase/seed.sql, and one random login made for this run only. It never
+# touches production or the dev project.
+
+name: E2E (iPhone WebKit + Chrome)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: e2e-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Smoke tests · iPhone WebKit + Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        # version read from packageManager in package.json
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.0.0
+
+      # ── Throwaway database ───────────────────────────────────────────────
+      # The repo keeps email sign-up off (invite-only). Local GoTrue reads that
+      # switch as "no email logins at all", so turn it on in this runner's copy
+      # only. The line is padded with spaces, hence the [[:space:]]*.
+      - name: Allow email login in the throwaway database
+        run: |
+          sed -i '/^\[auth\.email\]/,/^\[/ s/^enable_signup[[:space:]]*=[[:space:]]*false/enable_signup = true/' supabase/config.toml
+          sed -n '/^\[auth\.email\]/,/^\[/p' supabase/config.toml | grep -q '^enable_signup = true'
+
+      - name: Start local Supabase
+        run: supabase start -x studio,imgproxy,logflare,vector,edge-runtime,postgres-meta,mailpit,supavisor
+
+      - name: Read the local keys
+        run: |
+          supabase status -o env > /tmp/sb.env
+          echo "Variables available: $(cut -d= -f1 /tmp/sb.env | tr '\n' ' ')"
+          get() { grep -E "^$1=" /tmp/sb.env | head -1 | cut -d= -f2- | tr -d '"'; }
+          ANON_KEY="$(get ANON_KEY)"
+          SERVICE_ROLE_KEY="$(get SERVICE_ROLE_KEY)"
+          test -n "$ANON_KEY" && test -n "$SERVICE_ROLE_KEY"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          {
+            echo "SB_ANON_KEY=$ANON_KEY"
+            echo "SB_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+          rm /tmp/sb.env
+
+      # A random email and password, made here and hidden from the logs. The
+      # login exists only in this run's throwaway database.
+      - name: Create a one-off test login
+        run: |
+          EMAIL="e2e-$(openssl rand -hex 6)@example.test"
+          PASSWORD="$(openssl rand -base64 24)"
+          echo "::add-mask::$EMAIL"
+          echo "::add-mask::$PASSWORD"
+          jq -n --arg email "$EMAIL" --arg password "$PASSWORD" \
+            '{id: "e2e00000-0000-4000-8000-000000000001", email: $email, password: $password, email_confirm: true}' \
+            > /tmp/user.json
+          status=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:54321/auth/v1/admin/users \
+            -H "apikey: $SB_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SB_SERVICE_ROLE_KEY" \
+            -H 'Content-Type: application/json' --data @/tmp/user.json)
+          rm /tmp/user.json
+          echo "Auth admin API answered HTTP $status"
+          test "$status" = 200
+          {
+            echo "TEST_USER_EMAIL=$EMAIL"
+            echo "TEST_USER_PASSWORD=$PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Load fake data (supabase/seed.sql)
+        run: docker exec -i supabase_db_mediward psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/seed.sql
+
+      # ── App ──────────────────────────────────────────────────────────────
+      # `--mode e2e`: the app calls its own origin (localhost:4173) and
+      # `vite preview --mode e2e` forwards those calls to the local Supabase.
+      - name: Build the app against the local database
+        run: pnpm exec vite build --mode e2e
+        env:
+          VITE_SUPABASE_URL: http://localhost:4173
+          VITE_SUPABASE_ANON_KEY: ${{ env.SB_ANON_KEY }}
+
+      - name: Install Playwright browsers
+        run: pnpm exec playwright install --with-deps webkit chromium
+
+      - name: Run smoke tests
+        run: pnpm exec playwright test
+
+      # Screenshots and videos of failed tests (fake data only). No traces:
+      # a trace records typed text, which would include the test password.
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+      - name: Stop local Supabase
+        if: always()
+        run: supabase stop --no-backup || true

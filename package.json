@@ -59,6 +59,7 @@
   "devDependencies": {
     "@capacitor/cli": "^7.0.0",
     "@eslint/js": "^9.39.0",
+    "@playwright/test": "^1.65.2",
     "@sentry/vite-plugin": "^5.3.0",
     "@tailwindcss/vite": "^4.2.1",
     "@testing-library/jest-dom": "^6.9.1",
