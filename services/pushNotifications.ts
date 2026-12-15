@@ -10,6 +10,9 @@
  * Screen (iOS 16.4+). A computer without a service worker falls back to
  * `new Notification()`.
  *
+ * The Android app from the store (Capacitor) has no notifications in its web
+ * view; there alerts go through the native plugin in services/nativeAlerts.ts.
+ *
  * Tenant safety: every alert is tagged with its hospital. checkAndNotifyAlerts
  * skips any patient not in the hospital being viewed, and clearShownAlerts
  * removes alerts from the device on sign-out or a hospital switch.
@@ -19,6 +22,9 @@ import { Capacitor } from '@capacitor/core';
 import { Patient } from '../types';
 import { getSmartAlerts } from '../utils/smartAlerts';
 import { todayYmd } from '../utils/dates';
+import {
+  clearNativeAlerts, nativeAlertPermission, requestNativeAlertPermission, showNativeAlert,
+} from './nativeAlerts';
 
 const NOTIFIED_KEY = 'mediward_notified_alerts';
 const ICON = '/icon-192.png';
@@ -54,18 +60,21 @@ function isHomeScreenApp(): boolean {
     || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
+/** The Android app from the store (Capacitor), not a browser on Android. */
+const isAndroidApp = () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+
 const hasNotifications = () => typeof window !== 'undefined' && 'Notification' in window;
 const hasServiceWorker = () => typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
 
 /**
  * Whether this device can show alerts. Phones need a service worker (they
  * cannot use `new Notification()`); a computer can use either. The Android
- * app from the store (Capacitor) is excluded: its web view has no
- * notifications and needs a native plugin instead.
+ * app from the store uses the native plugin. The iPhone app from the store
+ * has no alerts yet.
  */
 export function canShowAlerts(): boolean {
+  if (Capacitor.isNativePlatform()) return isAndroidApp();
   if (!hasNotifications()) return false;
-  if (Capacitor.isNativePlatform()) return false;
   return hasServiceWorker() || !isPhoneOrTablet();
 }
 
@@ -79,9 +88,16 @@ export function needsHomeScreenForAlerts(): boolean {
   return isIos() && !isHomeScreenApp() && hasServiceWorker();
 }
 
-/** Where alerts stand on this device: not possible, not asked yet, allowed, or refused. */
-export function alertPermission(): NotificationPermission | 'unsupported' {
-  return canShowAlerts() ? Notification.permission : 'unsupported';
+export type AlertPermission = NotificationPermission | 'unsupported';
+
+/**
+ * Where alerts stand on this device: not possible, not turned on yet, allowed,
+ * or refused. Async because the Android app asks its native plugin.
+ */
+export async function alertPermission(): Promise<AlertPermission> {
+  if (!canShowAlerts()) return 'unsupported';
+  if (isAndroidApp()) return nativeAlertPermission();
+  return Notification.permission;
 }
 
 /**
@@ -91,6 +107,7 @@ export function alertPermission(): NotificationPermission | 'unsupported' {
  */
 export async function requestNotificationPermission(): Promise<boolean> {
   if (!canShowAlerts()) return false;
+  if (isAndroidApp()) return requestNativeAlertPermission();
   if (Notification.permission === 'granted') return true;
   if (Notification.permission === 'denied') return false;
   const result = await Notification.requestPermission();
@@ -125,12 +142,14 @@ export interface AlertOptions {
 
 /** Show one alert on this device, if alerts are allowed. Never throws. */
 export async function showCriticalAlert(title: string, body: string, opts: AlertOptions): Promise<void> {
-  if (alertPermission() !== 'granted') return;
+  if (await alertPermission() !== 'granted') return;
+  const tag = opts.tag ?? `${opts.hospitalId}:${title}:${body}`;
+  if (isAndroidApp()) return showNativeAlert(title, body, opts.hospitalId, tag);
   const options: NotificationOptions = {
     body,
     icon: ICON,
     badge: ICON,
-    tag: opts.tag ?? `${opts.hospitalId}:${title}:${body}`,
+    tag,
     data: { hospitalId: opts.hospitalId },
   };
   try {
@@ -151,6 +170,7 @@ export async function showCriticalAlert(title: string, body: string, opts: Alert
  * screen otherwise, where the next user of a shared ward phone would see them.
  */
 export async function clearShownAlerts(keepHospitalId?: string): Promise<void> {
+  if (isAndroidApp()) return clearNativeAlerts(keepHospitalId);
   try {
     const reg = await (hasServiceWorker() ? navigator.serviceWorker.getRegistration() : undefined);
     if (!reg || typeof reg.getNotifications !== 'function') return;
@@ -174,7 +194,7 @@ export async function clearShownAlerts(keepHospitalId?: string): Promise<void> {
  * (agreed 11 Dec 2026).
  */
 export async function checkAndNotifyAlerts(patients: Patient[], hospitalId: string): Promise<void> {
-  if (alertPermission() !== 'granted') return;
+  if (await alertPermission() !== 'granted') return;
   if (!hospitalId) return;
 
   const today = todayYmd();
