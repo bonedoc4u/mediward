@@ -88,3 +88,36 @@ describe('Ward page — where the switch shows', () => {
     expect(screen.queryByRole('group', { name: 'Ward list view' })).not.toBeInTheDocument();
   });
 });
+
+describe('Ward view switch — does not look like ward buttons', () => {
+  it('is a grey track with a white thumb, not white boxes with a teal fill', () => {
+    render(<ViewSwitch list={false} onChange={() => {}} />);
+    const track = screen.getByTestId('view-switch');
+    expect(track.className).toContain('bg-surface-sunken');
+    expect(track.className).not.toMatch(/(^|\s)border(\s|$)/);
+    const on = screen.getByRole('button', { name: 'Cards' });
+    expect(on.className).toContain('bg-surface-card');
+    expect(on.className).not.toMatch(/bg-accent/);              // the ward buttons' picked colour
+  });
+
+  it('has an icon beside each word', () => {
+    render(<ViewSwitch list={false} onChange={() => {}} />);
+    for (const name of ['Cards', 'List']) {
+      expect(screen.getByRole('button', { name }).querySelector('svg')).not.toBeNull();
+    }
+  });
+
+  it('on the ward list, a divider and a fade separate it from the ward buttons', async () => {
+    const { default: WardDashboard } = await import('../../components/WardDashboard');
+    render(<WardDashboard patients={[]} viewMode="home" onStartRounds={() => {}} />);
+    expect(screen.getByTestId('view-switch-divider')).toBeInTheDocument();
+    expect(screen.getByTestId('ward-tabs').className).toContain('max-md:mask-r-from-85%');
+  });
+
+  it('on the pending list, no divider and no fade (nothing sits beside the wards)', async () => {
+    const { default: WardDashboard } = await import('../../components/WardDashboard');
+    render(<WardDashboard patients={[]} viewMode="pending" onStartRounds={() => {}} />);
+    expect(screen.queryByTestId('view-switch-divider')).not.toBeInTheDocument();
+    expect(screen.getByTestId('ward-tabs').className).not.toContain('mask-r');
+  });
+});
