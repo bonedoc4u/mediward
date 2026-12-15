@@ -669,7 +669,6 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
                     today={today}
                     highlighted={highlightIpNo === item.patient.ipNo}
                     onOpen={onViewPatient ? () => onViewPatient(item.patient.ipNo) : undefined}
-                    onEdit={onEditPatient ? () => onEditPatient(item.patient) : undefined}
                     onAddLab={onAddLab ? () => { setQuickLabIp(item.patient.ipNo); setQuickLabType(''); setQuickLabValue(''); } : undefined}
                     /* Planned date row — pending view only */
                     footer={viewMode === 'pending' ? (

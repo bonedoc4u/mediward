@@ -36,8 +36,8 @@ describe('compact list preference', () => {
     saveCompactList(false);
     expect(loadCompactList()).toBe(false);
   });
-  it('guesses a much shorter row in compact mode', () => {
-    expect(estimatedRowHeight('patient', true)).toBeLessThan(estimatedRowHeight('patient', false) / 2);
+  it('guesses a shorter row in compact mode', () => {
+    expect(estimatedRowHeight('patient', true)).toBeLessThan(estimatedRowHeight('patient', false));
     expect(estimatedRowHeight('ward-header', true)).toBe(estimatedRowHeight('ward-header', false));
   });
 });

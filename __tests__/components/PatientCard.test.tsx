@@ -109,24 +109,57 @@ describe('PatientCard — red means the patient, not the ward', () => {
 });
 
 describe('PatientCard — actions', () => {
-  it('tapping the card opens the patient; Labs and Edit are separate, labelled 44px buttons', () => {
-    const onOpen = vi.fn(); const onEdit = vi.fn(); const onAddLab = vi.fn();
-    render(<PatientCard patient={patient({ name: 'Patient E' })} today={TODAY} onOpen={onOpen} onEdit={onEdit} onAddLab={onAddLab} />);
+  it('tapping the card opens the patient; Labs is a separate, labelled 44px button', () => {
+    const onOpen = vi.fn(); const onAddLab = vi.fn();
+    render(<PatientCard patient={patient({ name: 'Patient E' })} today={TODAY} onOpen={onOpen} onAddLab={onAddLab} />);
 
     fireEvent.click(screen.getByText(DIAGNOSIS));
     expect(onOpen).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByLabelText('Edit Patient E'));
-    fireEvent.click(screen.getByLabelText('Labs for Patient E'));
-    expect(onEdit).toHaveBeenCalledTimes(1);
+    const labs = screen.getByLabelText('Labs for Patient E');
+    fireEvent.click(labs);
     expect(onAddLab).toHaveBeenCalledTimes(1);
-    expect(onOpen).toHaveBeenCalledTimes(1);   // the icon buttons do not also open the patient
-    // Visible words, and accessible names that contain them (WCAG 2.5.3).
-    expect(screen.getByLabelText('Edit Patient E')).toHaveTextContent('Edit');
-    expect(screen.getByLabelText('Labs for Patient E')).toHaveTextContent('Labs');
-    expect(screen.getByLabelText('Edit Patient E').className).toMatch(/h-11/);
+    expect(onOpen).toHaveBeenCalledTimes(1);   // Labs does not also open the patient
+    // A visible word, and an accessible name that contains it (WCAG 2.5.3).
+    expect(labs).toHaveTextContent('Labs');
+    expect(labs.className).toMatch(/w-11/);
+    expect(labs.className).toMatch(/h-11/);
+    // Not nested inside the open-patient button (a button in a button is invalid HTML).
+    expect(labs.parentElement?.closest('button')).toBeNull();
   });
 
+  it('has no Edit button: editing is done in the patient page', () => {
+    render(<PatientCard patient={patient({ name: 'Patient E' })} today={TODAY} onOpen={vi.fn()} onAddLab={vi.fn()} />);
+    expect(screen.queryByLabelText(/^Edit/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button')).toHaveLength(2);   // the card itself, and Labs
+  });
+});
+
+describe('PatientCard — dense layout (more patients per screen)', () => {
+  it('puts the round label beside the name, not in a row of its own', () => {
+    render(<PatientCard patient={patient()} today={TODAY} />);
+    const meta = screen.getByText('TEST-0005').closest('span.flex');
+    expect(meta).not.toBeNull();
+    expect(within(meta as HTMLElement).getByText('Round due')).toBeInTheDocument();
+  });
+
+  it('shows comorbidities as one line of text, not chips', () => {
+    render(<PatientCard patient={patient()} today={TODAY} />);
+    const list = screen.getByLabelText('Comorbidities');
+    expect(list).toHaveTextContent('T2DM · HTN · CKD 3 · IHD');
+    expect(within(list).getByText('T2DM').className).not.toMatch(/rounded|px-/);
+  });
+
+  it('keeps the last note to one line', () => {
+    const rounds = [round('2026-11-12', { roundNote: 'Pin sites clean. Continue IV antibiotics.', roundNoteBy: 'Dr R' })];
+    render(<PatientCard patient={patient({ dailyRounds: rounds })} today={TODAY} />);
+    const note = screen.getByText(/Pin sites clean/).closest('span.line-clamp-1');
+    expect(note).not.toBeNull();
+    expect(note!.className).not.toMatch(/\bblock\b/);   // `block` would override the line limit
+  });
+});
+
+describe('PatientCard — labels', () => {
   it('shows PAC Pending before surgery and no PAC label after it', () => {
     const { rerender } = render(<PatientCard patient={patient({ dos: undefined, procedure: undefined, pacStatus: PacStatus.Pending })} today={TODAY} />);
     expect(screen.getByText('PAC Pending')).toBeInTheDocument();

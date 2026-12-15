@@ -2,7 +2,7 @@
  * Ward list density on a phone: Full cards (default) or a Compact list.
  *
  * Full cards show the five things a round is run from (PRs #97/#98), so each
- * card is tall and a 60-patient ward means a lot of scrolling. Compact shows
+ * card is taller and a 60-patient ward means a lot of scrolling. Compact shows
  * two lines per patient for finding someone fast. It is a per-phone choice,
  * not patient data, so it lives in plain localStorage.
  */
@@ -28,5 +28,5 @@ export function saveCompactList(on: boolean): void {
 /** First guess at a row's height for the virtual list; each row is measured after it draws. */
 export function estimatedRowHeight(kind: 'ward-header' | 'patient', compact: boolean): number {
   if (kind === 'ward-header') return 48;
-  return compact ? 68 : 164;
+  return compact ? 68 : 124;
 }
