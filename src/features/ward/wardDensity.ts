@@ -1,5 +1,6 @@
 /**
- * Ward list density on a phone: Full cards (default) or a Compact list.
+ * Ward list density on a phone: Cards (default) or List, chosen with the
+ * "Cards | List" switch (ViewSwitch.tsx). In code, List is "compact".
  *
  * Full cards show the five things a round is run from (PRs #97/#98), so each
  * card is taller and a 60-patient ward means a lot of scrolling. Compact shows
