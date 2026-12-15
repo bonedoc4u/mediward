@@ -51,7 +51,6 @@ const StatusPage = lazy(() => import('./components/StatusPage'));
 const AdmissionList = lazy(() => import('./components/AdmissionList'));
 import OfflineBanner from './components/OfflineBanner';
 import OtherUsersPendingNotice from './src/features/sync/OtherUsersPendingNotice';
-import WriteArea from './src/features/permissions/WriteArea';
 import { NetworkBanner } from './components/NetworkBanner';
 import PwaInstallBanner from './components/PwaInstallBanner';
 import SwUpdateBanner from './components/SwUpdateBanner';
@@ -644,8 +643,8 @@ const App: React.FC = () => {
       case 'team':
         return <TeamManagement onOpenSuperAdmin={user?.role === 'superadmin' ? () => { setViewingHospital(null); setSuperAdminMode(true); } : undefined} />;
       case 'pac':
-        // Every control on this screen changes PAC data, so the whole screen is one write area.
-        return <WriteArea permission="pac:write" blockTaps><PacManagement patients={patients} onUpdatePatient={updatePatient} /></WriteArea>;
+        // Anyone can read the worklist; the PAC panel it opens is the write area (PacSheet).
+        return <PacManagement patients={patients} onUpdatePatient={updatePatient} />;
       case 'preop':
         return <PreOpPrep patients={patients} onUpdatePatient={updatePatient} />;
       case 'otlist':
