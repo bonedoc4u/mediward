@@ -18,6 +18,7 @@ import PatientCard from '../src/features/ward/PatientCard';
 import CompactPatientRow from '../src/features/ward/CompactPatientRow';
 import WardTab from '../src/features/ward/WardTab';
 import OtTodayChip from '../src/features/ward/OtTodayChip';
+import ViewSwitch from '../src/features/ward/ViewSwitch';
 import { loadCompactList, saveCompactList, estimatedRowHeight } from '../src/features/ward/wardDensity';
 import OTDatePicker from './OTDatePicker';
 import { resolveEffectiveUnit } from '../utils/effectiveUnit';
@@ -188,7 +189,7 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
   // Compact list (phone, home view only): the pending list keeps full cards
   // because its surgery-date control lives on the card.
   const [compactList, setCompactList] = useState(loadCompactList);
-  const toggleCompactList = () => setCompactList(on => { saveCompactList(!on); return !on; });
+  const setCompact = (on: boolean) => { saveCompactList(on); setCompactList(on); };
   const useCompactRows = compactList && viewMode === 'home';
   const virtualizer = useWindowVirtualizer({
     count: flatItems.length,
@@ -355,8 +356,10 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
         </div>
       )}
 
-      {/* Ward Selection Tabs — rendered from ward_config */}
-      <div className="max-md:order-4 flex overflow-x-auto gap-2 pb-1 md:grid md:grid-cols-4 md:gap-4 md:overflow-visible md:pb-0">
+      {/* Ward Selection Tabs — rendered from ward_config. On a phone the ward
+          list also gets the "Cards | List" switch at the row's right end. */}
+      <div className="max-md:order-4 flex items-start gap-2 md:block">
+      <div className="flex-1 min-w-0 flex overflow-x-auto gap-2 pb-1 md:grid md:grid-cols-4 md:gap-4 md:overflow-visible md:pb-0">
         <WardTab ward="All" icon={Layers} count={counts.All} colorClass="text-ink-muted" activeClass="bg-accent border-accent-pressed text-white"
           selected={selectedWard === 'All'} onSelect={() => setSelectedWard('All')} />
         {activeConfigWards.map((w, i) => {
@@ -377,6 +380,10 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
           );
         })}
       </div>
+      {viewMode === 'home' && (
+        <ViewSwitch list={compactList} onChange={setCompact} />
+      )}
+      </div>
 
       {/* Controls */}
       <div className="max-md:order-1 sticky top-0 z-10">
@@ -391,8 +398,6 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
           onExportWardList={handleExportPdf}
           exportingWardList={exporting}
           onExportShiftHandover={handleExportShiftHandover}
-          compactList={compactList}
-          onToggleCompactList={toggleCompactList}
         />
       </div>
 
