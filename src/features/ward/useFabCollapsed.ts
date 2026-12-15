@@ -1,8 +1,9 @@
 /**
  * Whether a phone's floating button should be its small round shape: while
  * the page scrolls down it shrinks so it stops covering what is underneath,
- * and grows back on the way up or near the top (fabCollapse.ts). Shared by
- * the ward list's "Add patient" and the procedure list's "Pending".
+ * and grows back on the way up or near the top (fabCollapse.ts). Used by
+ * the procedure list's "Pending". (The ward list's "Add patient" is always
+ * round now, so it no longer needs this.)
  */
 import { useEffect, useRef, useState } from 'react';
 import { nextFabCollapsed } from './fabCollapse';
