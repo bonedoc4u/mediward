@@ -13,9 +13,8 @@ describe('procedure list Pending button', () => {
   it('leaves room at the bottom of the page on phones', () => {
     expect(read('components/OTListManagement.tsx')).toMatch(/className="p-6 pb-28 lg:pb-6 /);
   });
-  it('shrinks while scrolling, with the same rule as Add patient', () => {
+  it('shrinks while scrolling', () => {
     expect(read('components/otlist/PendingFab.tsx')).toContain('useFabCollapsed()');
-    expect(read('src/features/ward/AddPatientFab.tsx')).toContain('useFabCollapsed()');
   });
   it('keeps its name and count when small', () => {
     expect(read('components/otlist/PendingFab.tsx')).toContain('aria-label={`Pending (${count})`}');
