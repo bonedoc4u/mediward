@@ -141,6 +141,14 @@ export const hasPendingSurgery = (p: Patient): boolean => !p.dos || !!p.plannedD
 export const isPendingSurgicalCandidate = (p: Patient): boolean =>
   hasPendingSurgery(p) && needsPac(p);
 
+/** Single rule for "still waiting for PAC": a surgery is still to come and
+ *  PAC is still pending. pacStatus is not cleared when a surgery is recorded,
+ *  so an operated patient can keep "PAC Pending" for the rest of the stay;
+ *  checking pacStatus alone counted them in the ward's PAC count, filter,
+ *  unit badges and urgency colours. Every "PAC pending" check uses this. */
+export const isAwaitingPac = (p: Patient): boolean =>
+  isPendingSurgicalCandidate(p) && p.pacStatus === PacStatus.Pending;
+
 /** When a surgery date is set/corrected directly (e.g. via the Edit Patient
  *  form, rather than the dedicated "Add Surgery" action), any existing
  *  plannedDos on or before that date refers to the surgery just recorded,
@@ -181,7 +189,7 @@ export const getTriagePriority = (p: Patient): number => {
   if (p.patientStatus === PatientStatus.Critical) return 0;
   if (p.pod === 1) return 1;
   if (p.pod === 2) return 2;
-  if (needsPac(p) && p.pacStatus === PacStatus.Pending) return 3;
+  if (isAwaitingPac(p)) return 3;
   if (p.patientStatus === PatientStatus.Review) return 4;
   if (p.patientStatus === PatientStatus.DischargeReady) return 6;
   return 5;
@@ -192,7 +200,7 @@ export const getTriageBorderClass = (p: Patient): string => {
   if (p.patientStatus === PatientStatus.WentHome)   return 'border-l-4 border-l-violet-400';
   if (p.patientStatus === PatientStatus.Critical)   return 'border-l-4 border-l-red-500';
   if (p.pod !== undefined && p.pod <= 2)            return 'border-l-4 border-l-teal-500';
-  if (needsPac(p) && p.pacStatus === PacStatus.Pending) return 'border-l-4 border-l-orange-500';
+  if (isAwaitingPac(p)) return 'border-l-4 border-l-orange-500';
   if (p.patientStatus === PatientStatus.DischargeReady) return 'border-l-4 border-l-emerald-400';
   return 'border-l-4 border-l-slate-100';
 };
@@ -369,7 +377,7 @@ export function generateNotifications(patients: Patient[]): AppNotification[] {
     }
 
     // 4. PAC Pending for > 3 days (not applicable to conservative patients)
-    if (needsPac(p) && p.pacStatus === 'PAC Pending' && !p.dos) {
+    if (isAwaitingPac(p)) {
       const admDate = new Date(p.doa);
       const daysSinceAdm = Math.floor((today.getTime() - admDate.getTime()) / (1000 * 60 * 60 * 24));
       if (daysSinceAdm >= 3) {

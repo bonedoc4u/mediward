@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useCallback, memo } from 'react';
 import { Patient, ToDoItem, PatientStatus, DailyRound, PacStatus } from '../types';
 import { useConfig } from '../contexts/AppContext';
-import { getStatusColor, sortByBed, groupByWard } from '../utils/calculations';
+import { getStatusColor, sortByBed, groupByWard, hasPendingSurgery } from '../utils/calculations';
 
 /** Show only the bed suffix, e.g. "24-01" → "01", "1A" → "1A" */
 const shortBed = (bed: string) => bed.includes('-') ? bed.split('-').pop()! : bed;
@@ -37,8 +37,8 @@ const PatientRoundCard = memo(({
     : null;
   const displayTodos = historicalTodos ?? patient.todos.filter(t => t.task?.trim());
 
-  // Pre-op patient: no surgery date yet, not discharged
-  const isPreOp = !patient.dos && patient.patientStatus !== PatientStatus.Discharged;
+  // Pre-op patient: a surgery still to come (incl. a planned second one), not discharged
+  const isPreOp = hasPendingSurgery(patient) && patient.patientStatus !== PatientStatus.Discharged;
   // PAC still needs work (only relevant for pre-op patients)
   const isPacPending = isPreOp && patient.pacStatus === PacStatus.Pending;
   // PAC has been cleared but surgery not done yet

@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, memo } from 'react';
 import { Patient, PacStatus, PatientStatus, VitalSigns } from '../types';
 import { useConfig, useAuth } from '../contexts/AppContext';
-import { getStatusColor, sortByBed, groupByWard, getTriageBorderClass, needsPac, isPendingSurgicalCandidate } from '../utils/calculations';
+import { getStatusColor, sortByBed, groupByWard, getTriageBorderClass, needsPac, isPendingSurgicalCandidate, isAwaitingPac, hasPendingSurgery } from '../utils/calculations';
 import { getSmartAlerts } from '../utils/smartAlerts';
 import { Pencil, Layout, Activity, BedDouble, Stethoscope, Layers, ExternalLink, CheckCircle2, AlertCircle, Loader2, X, CalendarClock, CalendarCheck, Heart, Home, Leaf } from 'lucide-react';
 import { exportWardListPDF } from '../utils/exportWardList';
@@ -126,7 +126,7 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
         (p.bed || '').includes(searchTerm) ||
         (p.ipNo || '').includes(searchTerm);
 
-      const matchesPending = filters.pending ? (needsPac(p) && p.pacStatus === PacStatus.Pending) : true;
+      const matchesPending = filters.pending ? isAwaitingPac(p) : true;
       const matchesSurgery = filters.surgeryToday ? (p.dos === today || p.plannedDos === today) : true;
       const matchesPod01 = filters.pod01 ? (() => { const d = calcPod(p.dos, p.dod ?? today); return d === 1 || d === 2; })() : true;
       const matchesOverdue = filters.overdueTodos ? p.todos.some(t => !t.isDone) : true;
@@ -457,7 +457,7 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
                   <tr
                     key={patient.ipNo}
                     className={`border-b last:border-0 hover:bg-surface transition-colors ${getTriageBorderClass(patient)} ${
-                      !patient.dos && needsPac(patient) && patient.pacStatus === PacStatus.Pending ? 'bg-vital-critical-surface/30' : ''
+                      isAwaitingPac(patient) ? 'bg-vital-critical-surface/30' : ''
                     } ${patient.patientStatus === PatientStatus.Discharged ? 'opacity-60 bg-surface' : ''} ${
                       highlightIpNo === patient.ipNo ? 'row-highlight' : ''
                     }`}
@@ -508,7 +508,7 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
                       </div>
                     </td>
                     <td className="px-6 py-4 space-y-2">
-                      {!patient.dos && (
+                      {hasPendingSurgery(patient) && (
                         needsPac(patient) ? (
                           <span className={`px-2 py-1 rounded-full text-xs font-medium border ${getStatusColor(patient.pacStatus)} flex items-center gap-1 w-fit`}>
                             {patient.pacStatus === PacStatus.Pending

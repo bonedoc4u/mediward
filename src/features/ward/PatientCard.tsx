@@ -16,7 +16,7 @@
 import React from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, FlaskConical, Leaf } from 'lucide-react';
 import { PacStatus, Patient, PatientStatus } from '../../../types';
-import { calculatePOD, getStatusColor, needsPac } from '../../../utils/calculations';
+import { calculatePOD, getStatusColor, needsPac, hasPendingSurgery, isAwaitingPac } from '../../../utils/calculations';
 import { formatDayMonth } from '../../../utils/dates';
 import { findPreviousNote, findTodayRound, noteMeta, timeLabel } from '../rounds/roundNotes';
 
@@ -48,8 +48,9 @@ const PatientCard: React.FC<Props> = ({ patient, today, highlighted, onOpen, onA
   const previous = findPreviousNote(patient.dailyRounds, today);
   const roundedAt = timeLabel(todayRound?.roundNoteAt);
 
-  const showPac = !patient.dos;
-  const pacPending = showPac && needsPac(patient) && patient.pacStatus === PacStatus.Pending;
+  // PAC belongs to a surgery still to come (shared rule, utils/calculations).
+  const showPac = hasPendingSurgery(patient);
+  const pacPending = isAwaitingPac(patient);
 
   /* Status labels: the one fact scanned for mid-round (round due / rounded)
      stays a clear outlined label, not faint grey text. */

@@ -3,7 +3,7 @@ import { useApp, useConfig } from '../contexts/AppContext';
 import { PatientStatus } from '../types';
 import { patientStatusLabel } from '../src/features/patient/statusLabel';
 import { can } from '../utils/permissions';
-import { getLabTrend, needsPac, wardOptionsForPatient, isShortDiagnosisCode } from '../utils/calculations';
+import { getLabTrend, needsPac, isPendingSurgicalCandidate, wardOptionsForPatient, isShortDiagnosisCode } from '../utils/calculations';
 import {
   ArrowLeft, Phone, MessageCircle, Activity, FileImage,
   Droplet, ClipboardCheck, HeartPulse,
@@ -275,12 +275,15 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
               {patientStatusLabel(patient.patientStatus)}
             </span>
           )}
-          {needsPac(patient) ? (
+          {/* PAC belongs to a surgery still to come. Once operated (and no
+              further surgery planned) the badge goes: an operated patient
+              used to keep showing "PAC Pending". */}
+          {needsPac(patient) ? (isPendingSurgicalCandidate(patient) && (
             <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${pacBadge.bg} ${pacBadge.text} ${pacBadge.border}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${pacBadge.dot}`} />
               {patient.pacStatus}
             </span>
-          ) : (
+          )) : (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border bg-vital-normal-surface text-vital-normal-fg border-vital-normal-border">
               <Leaf className="w-3 h-3" aria-hidden="true" /> Conservative
             </span>
@@ -484,8 +487,10 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
         </div>
       )}
 
-      {/* ─── PAC STATUS CARD (not applicable to conservative patients) ── */}
-      {needsPac(patient) && (
+      {/* ─── PAC STATUS CARD: only while a surgery is still to come (not for
+           conservative or already-operated patients; the PAC screen it opens
+           does not list them either) ── */}
+      {isPendingSurgicalCandidate(patient) && (
       <button
         onClick={() => navigateTo('pac')}
         className={`w-full text-left bg-surface-card rounded-2xl shadow-sm border border-line px-4 py-3 mb-3 flex items-center gap-4 hover:border-accent active:scale-[0.99] transition-all`}
