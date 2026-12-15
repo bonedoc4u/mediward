@@ -1,6 +1,6 @@
 import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react';
 import { useApp, useConfig, usePatients } from '../contexts/AppContext';
-import { Patient, PatientStatus, ToDoItem, ManagementPlan, PacStatus } from '../types';
+import { Patient, PatientStatus, ToDoItem, ManagementPlan } from '../types';
 import { patientStatusLabel } from '../src/features/patient/statusLabel';
 import { getStatusColor, sortByBed } from '../utils/calculations';
 import { generateId } from '../utils/sanitize';
@@ -14,6 +14,7 @@ import {
   LogOut, Check, Trash2
 } from 'lucide-react';
 import PacFlowChart from './PacFlowChart';
+import { applyPacFlowChange } from '../src/features/pac/pacRules';
 import { RoundModeOfflineBanner } from './RoundModeOfflineBanner';
 import { useNetworkQuality } from '../hooks/useNetworkQuality';
 import { formatDayMonth, localYmd, todayYmd } from '../utils/dates';
@@ -843,16 +844,7 @@ const RoundMode: React.FC = () => {
               <PacFlowChart
                 pacFlow={patient.pacFlow}
                 patientIpNo={patient.ipNo}
-                onChange={(updated) => {
-                  let newPacStatus = patient.pacStatus;
-                  if (updated.seenByAnaesthesia) {
-                    const allDone = updated.branches.length > 0 && updated.branches.every(b => b.isDone);
-                    // Only auto-promote to Fit; leave Review/Unfit if manually set
-                    if (allDone) newPacStatus = PacStatus.Fit;
-                    else if (newPacStatus === PacStatus.Fit) newPacStatus = PacStatus.Pending;
-                  }
-                  updatePatient({ ...patient, pacFlow: updated, pacStatus: newPacStatus });
-                }}
+                onChange={(updated) => updatePatient(applyPacFlowChange(patient, updated))}
               />
               </WriteArea>
             </div>
