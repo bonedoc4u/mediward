@@ -3,7 +3,7 @@ import { Patient, PacStatus, PatientStatus, VitalSigns } from '../types';
 import { useConfig, useAuth } from '../contexts/AppContext';
 import { getStatusColor, sortByBed, groupByWard, getTriageBorderClass, needsPac, isPendingSurgicalCandidate } from '../utils/calculations';
 import { getSmartAlerts } from '../utils/smartAlerts';
-import { Pencil, Layout, Activity, BedDouble, Stethoscope, Layers, ExternalLink, CheckCircle2, AlertCircle, Loader2, ChevronDown, X, CalendarClock, CalendarCheck, Heart, Home, Leaf } from 'lucide-react';
+import { Pencil, Layout, Activity, BedDouble, Stethoscope, Layers, ExternalLink, CheckCircle2, AlertCircle, Loader2, X, CalendarClock, CalendarCheck, Heart, Home, Leaf } from 'lucide-react';
 import { exportWardListPDF } from '../utils/exportWardList';
 import { toast } from '../utils/toast';
 import { NoPatients, NoSearchResults } from './ui/EmptyState';
@@ -16,6 +16,8 @@ import { countRoundedToday } from '../src/features/rounds/roundNotes';
 import TodaySchedule from './TodaySchedule';
 import PatientCard from '../src/features/ward/PatientCard';
 import CompactPatientRow from '../src/features/ward/CompactPatientRow';
+import WardTab from '../src/features/ward/WardTab';
+import OtTodayChip from '../src/features/ward/OtTodayChip';
 import { loadCompactList, saveCompactList, estimatedRowHeight } from '../src/features/ward/wardDensity';
 import OTDatePicker from './OTDatePicker';
 import { resolveEffectiveUnit } from '../utils/effectiveUnit';
@@ -197,26 +199,6 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
   // Rows change height when the density changes: measure them again.
   useEffect(() => { virtualizer.measure(); }, [useCompactRows, virtualizer]);
 
-  const WardTab = ({ ward, icon: Icon, count, colorClass, activeClass }: any) => (
-    <button
-      onClick={() => setSelectedWard(ward)}
-      aria-label={`${ward} ward, ${count} patients`}
-      aria-pressed={selectedWard === ward}
-      /* Phone: a compact chip (name + count, no icon, name never cut). md up: the full tile. */
-      className={`shrink-0 min-h-11 px-4 py-1.5 md:px-4 md:py-4 md:flex-1 flex flex-col items-center justify-center rounded-xl border transition-all duration-200 ${
-        selectedWard === ward
-          ? `${activeClass} shadow-md scale-[1.02]`
-          : 'bg-surface-card border-line hover:border-accent hover:shadow-sm'
-      }`}
-    >
-      <div className={`hidden md:block p-2 rounded-full mb-2 ${selectedWard === ward ? 'bg-white/20' : 'bg-surface-sunken'}`}>
-        <Icon className={`w-4 h-4 md:w-5 md:h-5 ${selectedWard === ward ? 'text-white' : colorClass}`} />
-      </div>
-      <span className={`text-sm font-bold whitespace-nowrap md:truncate md:w-full text-center ${selectedWard === ward ? 'text-white' : 'text-ink'}`}>{ward === 'All' ? 'All' : ward}</span>
-      <span className={`text-xs ${selectedWard === ward ? 'text-white/80' : 'text-ink-muted'}`}>{count} pts</span>
-    </button>
-  );
-
   const clearFilters = () => {
     setFilters(NO_FILTERS);
     setSearchTerm('');
@@ -338,26 +320,17 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
   }
 
   return (
-    /* Phone order (max-md:order-*): search, snapshot counts, ward chips, OT
-       line, then patients — so the first patient is on the first screen.
-       md up keeps the source order. */
-    <div className="flex flex-col gap-3 md:gap-6">
+    /* Phone order (max-md:order-*): search, counts row (with "OT today"),
+       the OT schedule when opened, ward chips, then patients — so the first
+       patients are on the first screen. md up keeps the source order. */
+    <div className="flex flex-col gap-2 md:gap-6">
       {/* Today's Department Schedule — home view only.
-          On a phone it is one collapsed line: it used to fill the first screen
-          and push the patient list about 1,000px down. From md up it is always open. */}
+          On a phone it is closed until "OT today" (in the counts row) opens
+          it, right under that row: it used to fill the first screen and push
+          the patient list about 1,000px down. From md up it is always open. */}
       {viewMode === 'home' && (
-        <div className="max-md:order-4">
-          <button
-            type="button"
-            onClick={() => setShowSchedule(v => !v)}
-            aria-expanded={showSchedule}
-            aria-controls="today-schedule"
-            className="md:hidden w-full min-h-11 flex items-center justify-between gap-2 px-4 rounded-card bg-surface-card border border-line text-sm font-semibold text-ink"
-          >
-            Today&apos;s OT schedule
-            <ChevronDown className={`w-4 h-4 text-ink-muted transition-transform ${showSchedule ? 'rotate-180' : ''}`} aria-hidden="true" />
-          </button>
-          <div id="today-schedule" className={showSchedule ? 'mt-2 md:mt-0' : 'hidden md:block'}>
+        <div className={`max-md:order-3 ${showSchedule ? '' : 'max-md:hidden'}`}>
+          <div id="today-schedule">
             <TodaySchedule
               userUnit={user?.unit ?? null}
               isAdmin={!user?.unit || user?.role === 'admin' || user?.role === 'superadmin'}
@@ -377,13 +350,15 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
             onFilterOverdueTodos={() => showOnly('overdueTodos')}
             onStartRounds={onStartRounds ?? (() => {})}
             activeFilters={activeFilterSet}
+            phoneExtra={<OtTodayChip expanded={showSchedule} onToggle={() => setShowSchedule(v => !v)} controls="today-schedule" />}
           />
         </div>
       )}
 
       {/* Ward Selection Tabs — rendered from ward_config */}
-      <div className="max-md:order-3 flex overflow-x-auto gap-2 pb-1 md:grid md:grid-cols-4 md:gap-4 md:overflow-visible md:pb-0">
-        <WardTab ward="All" icon={Layers} count={counts.All} colorClass="text-ink-muted" activeClass="bg-accent border-accent-pressed text-white" />
+      <div className="max-md:order-4 flex overflow-x-auto gap-2 pb-1 md:grid md:grid-cols-4 md:gap-4 md:overflow-visible md:pb-0">
+        <WardTab ward="All" icon={Layers} count={counts.All} colorClass="text-ink-muted" activeClass="bg-accent border-accent-pressed text-white"
+          selected={selectedWard === 'All'} onSelect={() => setSelectedWard('All')} />
         {activeConfigWards.map((w, i) => {
           const NON_ICU_STYLES = [
             { icon: BedDouble,   colorClass: 'text-accent-fg', activeClass: 'bg-accent border-accent-pressed text-white' },
@@ -397,6 +372,7 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
             <WardTab key={w.name} ward={w.name} icon={style.icon}
               count={counts[w.name] ?? 0}
               colorClass={style.colorClass} activeClass={style.activeClass}
+              selected={selectedWard === w.name} onSelect={() => setSelectedWard(w.name)}
             />
           );
         })}
@@ -647,8 +623,7 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
                 }}
               >
                 {item.kind === 'ward-header' ? (
-                  <div className={`px-4 py-2 rounded-lg flex items-center gap-2 border mb-2 ${item.isIcu ? 'bg-accent-soft text-ink border-line' : 'bg-surface-sunken text-ink border-line'}`}>
-                    <Layout className="w-4 h-4" />
+                  <div data-testid="ward-heading" className={`px-3 py-1 rounded-lg flex items-center gap-2 border mb-2 ${item.isIcu ? 'bg-accent-soft text-ink border-line' : 'bg-surface-sunken text-ink border-line'}`}>
                     <h3 className="font-bold uppercase tracking-wide text-sm">{item.ward}</h3>
                     {/* A ward is a place, not an alarm: the same neutral header for every
                         ward, ICU included. It used to pulse a red "CRITICAL" for any ICU. */}
