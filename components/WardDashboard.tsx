@@ -359,7 +359,14 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
       {/* Ward Selection Tabs — rendered from ward_config. On a phone the ward
           list also gets the "Cards | List" switch at the row's right end. */}
       <div className="max-md:order-4 flex items-start gap-2 md:block">
-      <div className="flex-1 min-w-0 flex overflow-x-auto gap-2 pb-1 md:grid md:grid-cols-4 md:gap-4 md:overflow-visible md:pb-0">
+      {/* On the ward list the buttons fade out just before the switch, so a
+          half-hidden "Ward 2" reads as "swipe for more", not as part of it. */}
+      <div
+        data-testid="ward-tabs"
+        className={`flex-1 min-w-0 flex overflow-x-auto gap-2 pb-1 md:grid md:grid-cols-4 md:gap-4 md:overflow-visible md:pb-0 ${
+          viewMode === 'home' ? 'max-md:mask-r-from-85%' : ''
+        }`}
+      >
         <WardTab ward="All" icon={Layers} count={counts.All} colorClass="text-ink-muted" activeClass="bg-accent border-accent-pressed text-white"
           selected={selectedWard === 'All'} onSelect={() => setSelectedWard('All')} />
         {activeConfigWards.map((w, i) => {
@@ -381,7 +388,10 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
         })}
       </div>
       {viewMode === 'home' && (
-        <ViewSwitch list={compactList} onChange={setCompact} />
+        <>
+          <span aria-hidden="true" data-testid="view-switch-divider" className="md:hidden self-stretch w-px my-1 bg-line" />
+          <ViewSwitch list={compactList} onChange={setCompact} />
+        </>
       )}
       </div>
 
