@@ -51,8 +51,10 @@ const WardControls: React.FC<Props> = ({
   const hasActiveFilters = activeKeys.length > 0 || searchTerm !== '';
   const canAdd = (viewMode === 'home' || viewMode === 'master') && !!onAddPatient;
 
+  // Phone: no box around the search row. It is the first thing on the
+  // screen and the box only cost height. md up keeps the card.
   return (
-    <div className="bg-surface-card p-2 md:p-4 rounded-card shadow-sm border border-line">
+    <div className="md:bg-surface-card md:p-4 md:rounded-card md:shadow-sm md:border md:border-line">
       <div className="flex flex-col xl:flex-row gap-2 md:gap-4 justify-between items-stretch xl:items-center">
         <div className="flex items-center gap-2 w-full xl:w-96">
           <div className="relative flex-1 min-w-0">

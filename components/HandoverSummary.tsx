@@ -18,6 +18,8 @@ interface Props {
   onStartRounds: () => void;
   /** Filters currently on, so the matching tiles show as pressed. */
   activeFilters?: ReadonlySet<SnapshotFilter>;
+  /** Phone only: one more chip at the end of the counts row (the ward puts "OT today" here). */
+  phoneExtra?: React.ReactNode;
 }
 
 /**
@@ -32,15 +34,6 @@ export function tilesShownOnPhone(
 ): SnapshotFilter[] {
   return tiles.filter(t => t.count > 0 || (activeFilters?.has(t.key) ?? false)).map(t => t.key);
 }
-
-// Static class names, so Tailwind keeps them.
-const PHONE_GRID = [
-  'hidden md:grid',
-  'grid grid-cols-1',
-  'grid grid-cols-2',
-  'grid grid-cols-3',
-  'grid grid-cols-4',
-] as const;
 
 interface Tile {
   key: SnapshotFilter;
@@ -61,6 +54,7 @@ const HandoverSummary: React.FC<Props> = ({
   onFilterOverdueTodos,
   onStartRounds,
   activeFilters,
+  phoneExtra,
 }) => {
   const today = todayYmd();
   const data = useMemo(() => buildShiftSnapshot(patients, today), [patients, today]);
@@ -110,9 +104,14 @@ const HandoverSummary: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Phone: only the tiles with a count (number + label), in one row. The
-          icon and the patient names appear from md up, where all four show. */}
-      <div className={`${PHONE_GRID[phoneKeys.size]} md:grid-cols-4 gap-2 md:gap-3`}>
+      {/* Phone: one row of small chips ("3 PAC Pending"), only those with a
+          count, then any extra chip; it wraps rather than hiding a count off
+          screen. The icon and the patient names appear from md up, where all
+          four show as tiles. */}
+      <div
+        data-testid="snapshot-row"
+        className={`${phoneKeys.size === 0 && !phoneExtra ? 'hidden' : 'flex'} flex-wrap md:grid md:grid-cols-4 gap-1.5 md:gap-3`}
+      >
         {tiles.map(tile => {
           const pressed = activeFilters?.has(tile.key) ?? false;
           const onPhone = phoneKeys.has(tile.key);
@@ -122,7 +121,7 @@ const HandoverSummary: React.FC<Props> = ({
               onClick={tile.onClick}
               aria-pressed={pressed}
               aria-label={`${tile.label}: ${tile.count}. Show only these patients`}
-              className={`${onPhone ? 'flex' : 'hidden md:flex'} flex-col items-start min-h-14 p-2 md:p-4 rounded-card border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+              className={`${onPhone ? 'flex' : 'hidden md:flex'} items-center gap-1 min-h-11 px-2.5 md:flex-col md:items-start md:gap-0 md:min-h-14 md:p-4 rounded-card border text-left whitespace-nowrap md:whitespace-normal transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 tile.needsAction
                   ? 'bg-vital-warning-surface border-vital-warning-border hover:border-vital-warning'
                   : 'bg-surface-card border-line hover:border-accent'
@@ -131,7 +130,7 @@ const HandoverSummary: React.FC<Props> = ({
               <span className={`hidden md:flex p-2 rounded-control mb-3 ${tile.needsAction ? 'bg-vital-warning/15 text-vital-warning-fg' : 'bg-surface-sunken text-ink-muted'}`}>
                 <tile.icon className="w-4 h-4" />
               </span>
-              <span className={`text-xl md:text-2xl font-bold leading-none mb-1 tabular-nums ${tile.needsAction ? 'text-vital-warning-fg' : 'text-ink'}`}>
+              <span className={`text-base md:text-2xl font-bold leading-none md:mb-1 tabular-nums ${tile.needsAction ? 'text-vital-warning-fg' : 'text-ink'}`}>
                 {tile.count}
               </span>
               <span className={`text-xs font-semibold leading-tight md:mb-1 ${tile.needsAction ? 'text-vital-warning-fg' : 'text-ink-muted'}`}>
@@ -145,6 +144,7 @@ const HandoverSummary: React.FC<Props> = ({
             </button>
           );
         })}
+        {phoneExtra && <div className="md:hidden contents">{phoneExtra}</div>}
       </div>
     </div>
   );

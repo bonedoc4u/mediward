@@ -27,6 +27,6 @@ export function saveCompactList(on: boolean): void {
 
 /** First guess at a row's height for the virtual list; each row is measured after it draws. */
 export function estimatedRowHeight(kind: 'ward-header' | 'patient', compact: boolean): number {
-  if (kind === 'ward-header') return 48;
+  if (kind === 'ward-header') return 38;
   return compact ? 68 : 124;
 }
