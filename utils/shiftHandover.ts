@@ -4,8 +4,8 @@
  * Shared by the snapshot tiles (desktop and phone) and the dashboard's phone
  * "⋯" menu, so both export exactly the same report.
  */
-import { Patient, PacStatus } from '../types';
-import { needsPac } from './calculations';
+import { Patient } from '../types';
+import { isAwaitingPac } from './calculations';
 
 /** Post-op day from the surgery date (dos), 1-based: the day of surgery is POD 1.
  *  Undefined if there was no surgery yet or it is in the future. */
@@ -27,7 +27,7 @@ export function buildShiftSnapshot(patients: readonly Patient[], today: string):
     surgeryToday: patients.filter(p => p.dos === today || p.plannedDos === today),
     // calcPod is 1-based (day of surgery = POD 1), so "POD 0–1" is calcPod 1 or 2.
     pod01: patients.filter(p => { const d = calcPod(p.dos, today); return d === 1 || d === 2; }),
-    pacPending: patients.filter(p => needsPac(p) && p.pacStatus === PacStatus.Pending),
+    pacPending: patients.filter(isAwaitingPac),
     overdueTodos: patients.filter(p => p.todos.some(t => !t.isDone)),
   };
 }
