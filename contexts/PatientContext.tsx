@@ -939,7 +939,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
               upsertPatient({ ...sanitized, version: remote.version, updatedAt: remote.updatedAt }, false, only)
                 .then(newVersion => {
                   applyServerVersion(sanitized.ipNo, newVersion);
-                  toast.success(`${sanitized.name} updated`);
+                  if (!opts?.quiet) toast.success(`${sanitized.name} updated`);
                   if (isDischarge) hapticSuccess();
                 })
                 .catch(() => {

@@ -21,7 +21,7 @@ import PacSheet from '../src/features/pac/PacSheet';
 
 interface Props {
   patients: Patient[];
-  onUpdatePatient: (patient: Patient) => void;
+  onUpdatePatient: (patient: Patient, opts?: { quiet?: boolean }) => void;
 }
 
 const PacManagement: React.FC<Props> = ({ patients, onUpdatePatient }) => {
