@@ -43,7 +43,7 @@ const PacRow: React.FC<Props> = ({ patient, today, tomorrow, onOpen }) => {
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`${patient.name}, bed ${patient.bed}. ${patient.pacStatus}. ${otLabel(ot, today, tomorrow)}. Open PAC`}
+      aria-label={`${patient.name}, ${patient.ward} bed ${patient.bed}, ${patient.diagnosis}. ${patient.pacStatus}. ${otLabel(ot, today, tomorrow)}. Open PAC`}
       className={`w-full min-h-11 flex items-center gap-3 px-3 py-2.5 rounded-card border bg-surface-card text-left transition-colors hover:border-accent ${
         urgent ? 'border-vital-critical-border' : 'border-line'
       }`}
@@ -58,13 +58,17 @@ const PacRow: React.FC<Props> = ({ patient, today, tomorrow, onOpen }) => {
             {patient.pacStatus.replace('PAC ', '')}
           </span>
         </span>
+        <span className="block text-sm text-ink-muted truncate">
+          {patient.ward} · {patient.diagnosis}
+        </span>
         <span className={`block text-sm ${urgent ? 'font-semibold text-vital-critical-fg' : 'text-ink-muted'}`}>
           {otLabel(ot, today, tomorrow)}
         </span>
-        {!fit && (
+        {/* Seen with nothing outstanding: nothing to say, unless still Pending. */}
+        {!fit && (outstanding.length > 0 || patient.pacStatus === PacStatus.Pending) && (
           <span className="block text-sm text-ink break-words">
             {outstanding.length === 0
-              ? 'No clearances added yet'
+              ? 'Seen by anaesthesia, no clearances added yet'
               : outstanding[0] === 'Not seen by anaesthesia yet'
                 ? outstanding[0]
                 : `Waiting for: ${outstanding.join(', ')}`}

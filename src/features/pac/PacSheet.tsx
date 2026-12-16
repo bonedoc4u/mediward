@@ -3,31 +3,52 @@
  * status (Pending / Review / Unfit / Fit) and the clearance flowchart.
  * Staff without PAC write rights see it but cannot change it (WriteArea).
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { Patient, PacStatus, PacFlowData } from '../../../types';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '../../../components/ui/Sheet';
 import PacFlowChart from '../../../components/PacFlowChart';
 import WriteArea from '../permissions/WriteArea';
-import { applyPacFlowChange } from './pacRules';
+import { applyPacFlowChange, withPacStatus } from './pacRules';
 import { PAC_BADGE } from './PacRow';
 
 interface Props {
   patient: Patient | null;
   otText: string;
   onClose: () => void;
-  onUpdatePatient: (patient: Patient) => void;
+  onUpdatePatient: (patient: Patient, opts?: { quiet?: boolean }) => void;
 }
 
 const STATUSES = [PacStatus.Pending, PacStatus.Review, PacStatus.Unfit, PacStatus.Fit] as const;
 
-const PacSheet: React.FC<Props> = ({ patient, otText, onClose, onUpdatePatient }) => (
+/**
+ * Saves here are quiet: the usual "<name> updated" pop-up sat over the
+ * bottom of this panel on every tap. Instead a small "Saved" shows by the
+ * name once the server has the change (the record's version goes up).
+ * Failures and "kept on this phone" still show their pop-up.
+ */
+const PacSheet: React.FC<Props> = ({ patient, otText, onClose, onUpdatePatient }) => {
+  const [sent, setSent] = useState<{ ipNo: string; version: number | undefined } | null>(null);
+  const saveState = sent && patient && sent.ipNo === patient.ipNo
+    ? (patient.version !== sent.version ? 'Saved' : 'Saving…')
+    : null;
+  const save = (next: Patient) => {
+    if (saveState !== 'Saving…') setSent({ ipNo: next.ipNo, version: patient?.version });
+    onUpdatePatient(next, { quiet: true });
+  };
+
+  return (
   <Sheet open={!!patient} onOpenChange={open => { if (!open) onClose(); }}>
     <SheetContent side="bottom" hideClose className="md:max-w-xl md:mx-auto">
       {patient && (
         <>
           <div className="flex items-start gap-2 px-4 pt-4 pb-3 border-b border-line">
             <div className="flex-1 min-w-0">
-              <SheetTitle className="text-lg font-bold text-ink break-words">{patient.name}</SheetTitle>
+              <div className="flex items-baseline gap-2">
+                <SheetTitle className="text-lg font-bold text-ink break-words">{patient.name}</SheetTitle>
+                <span role="status" className="shrink-0 text-xs font-semibold text-ink-muted">
+                  {saveState === 'Saved' ? <span className="text-vital-normal-fg">Saved ✓</span> : saveState}
+                </span>
+              </div>
               <SheetDescription className="text-sm text-ink-muted">
                 {patient.ward} · Bed {patient.bed} · {otText}
               </SheetDescription>
@@ -48,7 +69,7 @@ const PacSheet: React.FC<Props> = ({ patient, otText, onClose, onUpdatePatient }
                       key={s}
                       type="button"
                       aria-pressed={on}
-                      onClick={() => { if (!on) onUpdatePatient({ ...patient, pacStatus: s }); }}
+                      onClick={() => { if (!on) save(withPacStatus(patient, s)); }}
                       className={`min-h-11 rounded-control border text-sm font-semibold transition-colors ${
                         on ? `${PAC_BADGE[s]} ring-2 ring-accent` : 'bg-surface-card border-line text-ink-muted hover:border-accent'
                       }`}
@@ -62,7 +83,7 @@ const PacSheet: React.FC<Props> = ({ patient, otText, onClose, onUpdatePatient }
                 <PacFlowChart
                   pacFlow={patient.pacFlow}
                   patientIpNo={patient.ipNo}
-                  onChange={(updated: PacFlowData) => onUpdatePatient(applyPacFlowChange(patient, updated))}
+                  onChange={(updated: PacFlowData) => save(applyPacFlowChange(patient, updated))}
                 />
               </div>
             </WriteArea>
@@ -71,6 +92,7 @@ const PacSheet: React.FC<Props> = ({ patient, otText, onClose, onUpdatePatient }
       )}
     </SheetContent>
   </Sheet>
-);
+  );
+};
 
 export default PacSheet;

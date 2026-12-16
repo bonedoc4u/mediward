@@ -23,11 +23,26 @@ export function applyPacFlowChange(patient: Patient, updated: PacFlowData): Pati
   return { ...patient, pacFlow: updated, pacStatus };
 }
 
+/**
+ * Has anaesthesia seen the patient? Yes if it was ticked, and also if the
+ * status is Review, Unfit or Fit: only anaesthesia gives those.
+ */
+export const pacSeen = (patient: Patient): boolean =>
+  !!patient.pacFlow?.seenByAnaesthesia || patient.pacStatus !== PacStatus.Pending;
+
 /** What is still outstanding, in words, for the worklist line. */
 export function pacOutstanding(patient: Patient): string[] {
-  const flow = patient.pacFlow;
-  if (!flow?.seenByAnaesthesia) return ['Not seen by anaesthesia yet'];
-  return flow.branches.filter(b => !b.isDone).map(b => b.label);
+  if (!pacSeen(patient)) return ['Not seen by anaesthesia yet'];
+  return (patient.pacFlow?.branches ?? []).filter(b => !b.isDone).map(b => b.label);
+}
+
+/**
+ * The patient with a new PAC status set by hand. Review, Unfit and Fit also
+ * tick "Seen by anaesthesia", so the status and the tick cannot disagree.
+ */
+export function withPacStatus(patient: Patient, status: PacStatus): Patient {
+  if (status === PacStatus.Pending || patient.pacFlow?.seenByAnaesthesia) return { ...patient, pacStatus: status };
+  return { ...patient, pacStatus: status, pacFlow: { branches: [], ...patient.pacFlow, seenByAnaesthesia: true } };
 }
 
 /** The surgery date this PAC is for: the planned one, else none yet. */
