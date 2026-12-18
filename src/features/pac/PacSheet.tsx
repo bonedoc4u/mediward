@@ -8,7 +8,7 @@ import { Patient, PacStatus, PacFlowData } from '../../../types';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '../../../components/ui/Sheet';
 import PacFlowChart from '../../../components/PacFlowChart';
 import WriteArea from '../permissions/WriteArea';
-import { applyPacFlowChange, withPacStatus } from './pacRules';
+import { applyPacFlowChange, pacSeen, withPacStatus } from './pacRules';
 import { PAC_BADGE } from './PacRow';
 
 interface Props {
@@ -81,7 +81,7 @@ const PacSheet: React.FC<Props> = ({ patient, otText, onClose, onUpdatePatient }
               </div>
               <div className="mt-4">
                 <PacFlowChart
-                  pacFlow={patient.pacFlow}
+                  pacFlow={{ branches: [], ...patient.pacFlow, seenByAnaesthesia: pacSeen(patient) }}
                   patientIpNo={patient.ipNo}
                   onChange={(updated: PacFlowData) => save(applyPacFlowChange(patient, updated))}
                 />
