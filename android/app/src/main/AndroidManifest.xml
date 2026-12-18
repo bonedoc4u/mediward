@@ -44,5 +44,8 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <!-- Critical-patient alerts (Android 13+ asks for this; asked only from the "Turn on" tap).
+         @capacitor/local-notifications declares it too; listed here so it is visible. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 </manifest>
