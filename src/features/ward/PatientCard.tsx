@@ -16,7 +16,7 @@
 import React from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, FlaskConical, Leaf } from 'lucide-react';
 import { PacStatus, Patient, PatientStatus } from '../../../types';
-import { calculatePOD, getStatusColor, needsPac, hasPendingSurgery, isAwaitingPac } from '../../../utils/calculations';
+import { calculatePOD, getStatusColor, needsPac, hasPendingSurgery, isPacNotFit, pacStage } from '../../../utils/calculations';
 import { formatDayMonth } from '../../../utils/dates';
 import { findPreviousNote, findTodayRound, noteMeta, timeLabel } from '../rounds/roundNotes';
 
@@ -50,7 +50,7 @@ const PatientCard: React.FC<Props> = ({ patient, today, highlighted, onOpen, onA
 
   // PAC belongs to a surgery still to come (shared rule, utils/calculations).
   const showPac = hasPendingSurgery(patient);
-  const pacPending = isAwaitingPac(patient);
+  const pacNotFit = isPacNotFit(patient);
 
   /* Status labels: the one fact scanned for mid-round (round due / rounded)
      stays a clear outlined label, not faint grey text. */
@@ -66,10 +66,10 @@ const PatientCard: React.FC<Props> = ({ patient, today, highlighted, onOpen, onA
       )}
       {showPac && (
         needsPac(patient) ? (
-          <span className={`flex items-center gap-1 px-1.5 py-px rounded text-xs font-medium border ${getStatusColor(patient.pacStatus)}`}>
-            {pacPending && <AlertCircle className="w-3 h-3" aria-hidden="true" />}
+          <span className={`flex items-center gap-1 px-1.5 py-px rounded text-xs font-medium border ${getStatusColor(pacStage(patient))}`}>
+            {pacNotFit && <AlertCircle className="w-3 h-3" aria-hidden="true" />}
             {patient.pacStatus === PacStatus.Fit && <CheckCircle2 className="w-3 h-3" aria-hidden="true" />}
-            {patient.pacStatus}
+            {pacStage(patient)}
           </span>
         ) : (
           <span className="flex items-center gap-1 px-1.5 py-px rounded text-xs font-medium border bg-vital-normal-surface text-vital-normal-fg border-vital-normal-border">

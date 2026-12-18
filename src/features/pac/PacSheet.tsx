@@ -1,15 +1,13 @@
 /**
  * A patient's PAC in a bottom panel, opened from the PAC worklist:
- * status (Pending / Review / Unfit / Fit) and the clearance flowchart.
+ * status (Pending / Review / Fit) and what PAC advised.
  * Staff without PAC write rights see it but cannot change it (WriteArea).
  */
 import React, { useState } from 'react';
-import { Patient, PacStatus, PacFlowData } from '../../../types';
+import { Patient } from '../../../types';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '../../../components/ui/Sheet';
-import PacFlowChart from '../../../components/PacFlowChart';
 import WriteArea from '../permissions/WriteArea';
-import { applyPacFlowChange, pacSeen, withPacStatus } from './pacRules';
-import { PAC_BADGE } from './PacRow';
+import PacEditor from './PacEditor';
 
 interface Props {
   patient: Patient | null;
@@ -17,8 +15,6 @@ interface Props {
   onClose: () => void;
   onUpdatePatient: (patient: Patient, opts?: { quiet?: boolean }) => void;
 }
-
-const STATUSES = [PacStatus.Pending, PacStatus.Review, PacStatus.Unfit, PacStatus.Fit] as const;
 
 /**
  * Saves here are quiet: the usual "<name> updated" pop-up sat over the
@@ -61,31 +57,7 @@ const PacSheet: React.FC<Props> = ({ patient, otText, onClose, onUpdatePatient }
 
           <div className="overflow-y-auto px-4 py-4 space-y-4" style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}>
             <WriteArea permission="pac:write" blockTaps>
-              <div role="group" aria-label="PAC status" className="grid grid-cols-4 gap-1">
-                {STATUSES.map(s => {
-                  const on = patient.pacStatus === s;
-                  return (
-                    <button
-                      key={s}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => { if (!on) save(withPacStatus(patient, s)); }}
-                      className={`min-h-11 rounded-control border text-sm font-semibold transition-colors ${
-                        on ? `${PAC_BADGE[s]} ring-2 ring-accent` : 'bg-surface-card border-line text-ink-muted hover:border-accent'
-                      }`}
-                    >
-                      {s.replace('PAC ', '')}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="mt-4">
-                <PacFlowChart
-                  pacFlow={{ branches: [], ...patient.pacFlow, seenByAnaesthesia: pacSeen(patient) }}
-                  patientIpNo={patient.ipNo}
-                  onChange={(updated: PacFlowData) => save(applyPacFlowChange(patient, updated))}
-                />
-              </div>
+              <PacEditor key={patient.ipNo} patient={patient} onChange={save} />
             </WriteArea>
           </div>
         </>

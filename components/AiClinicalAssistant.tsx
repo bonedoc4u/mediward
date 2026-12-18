@@ -4,7 +4,7 @@ import { X, Loader2, AlertTriangle, CheckCircle, Brain, RefreshCw, Zap, Cpu } fr
 import { supabase } from '../lib/supabase';
 import { useConfig } from '../contexts/AppContext';
 import { buildAiPayload, attachNames, AiAlert as BaseAiAlert } from '../utils/aiPayload';
-import { isAwaitingPac } from '../utils/calculations';
+import { isPacNotFit } from '../utils/calculations';
 
 interface Props {
   patients: Patient[];
@@ -131,8 +131,8 @@ function generateRuleBasedAlerts(patients: Patient[]): AiAlert[] {
       });
     }
 
-    // 4. PAC Pending > 3 days
-    if (isAwaitingPac(p)) {
+    // 4. Not PAC Fit > 3 days
+    if (isPacNotFit(p)) {
       const daysSinceAdm = Math.floor((today.getTime() - new Date(p.doa).getTime()) / (1000 * 60 * 60 * 24));
       if (daysSinceAdm >= 3) {
         alerts.push({

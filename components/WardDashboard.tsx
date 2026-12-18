@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, memo } from 'react';
 import { Patient, PacStatus, PatientStatus, VitalSigns } from '../types';
 import { useConfig, useAuth } from '../contexts/AppContext';
-import { getStatusColor, sortByBed, groupByWard, getTriageBorderClass, needsPac, isPendingSurgicalCandidate, isAwaitingPac, hasPendingSurgery } from '../utils/calculations';
+import { getStatusColor, sortByBed, groupByWard, getTriageBorderClass, needsPac, isPendingSurgicalCandidate, isAwaitingPac, isPacNotFit, pacStage, hasPendingSurgery } from '../utils/calculations';
 import { getSmartAlerts } from '../utils/smartAlerts';
 import { Pencil, Layout, Activity, BedDouble, Stethoscope, Layers, ExternalLink, CheckCircle2, AlertCircle, Loader2, X, CalendarClock, CalendarCheck, Heart, Home, Leaf } from 'lucide-react';
 import { exportWardListPDF } from '../utils/exportWardList';
@@ -457,7 +457,7 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
                   <tr
                     key={patient.ipNo}
                     className={`border-b last:border-0 hover:bg-surface transition-colors ${getTriageBorderClass(patient)} ${
-                      isAwaitingPac(patient) ? 'bg-vital-critical-surface/30' : ''
+                      isPacNotFit(patient) ? 'bg-vital-critical-surface/30' : ''
                     } ${patient.patientStatus === PatientStatus.Discharged ? 'opacity-60 bg-surface' : ''} ${
                       highlightIpNo === patient.ipNo ? 'row-highlight' : ''
                     }`}
@@ -510,11 +510,11 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
                     <td className="px-6 py-4 space-y-2">
                       {hasPendingSurgery(patient) && (
                         needsPac(patient) ? (
-                          <span className={`px-2 py-1 rounded-full text-xs font-medium border ${getStatusColor(patient.pacStatus)} flex items-center gap-1 w-fit`}>
-                            {patient.pacStatus === PacStatus.Pending
-                              ? <AlertCircle className="w-3 h-3 shrink-0" aria-label="PAC Pending" />
-                              : <CheckCircle2 className="w-3 h-3 shrink-0" aria-label="PAC Fit" />}
-                            {patient.pacStatus}
+                          <span className={`px-2 py-1 rounded-full text-xs font-medium border ${getStatusColor(pacStage(patient))} flex items-center gap-1 w-fit`}>
+                            {patient.pacStatus === PacStatus.Fit
+                              ? <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              : <AlertCircle className="w-3 h-3 shrink-0" aria-hidden="true" />}
+                            {pacStage(patient)}
                           </span>
                         ) : (
                           <span className="px-2 py-1 rounded-full text-xs font-medium border bg-vital-normal-surface text-vital-normal-fg border-vital-normal-border flex items-center gap-1 w-fit">

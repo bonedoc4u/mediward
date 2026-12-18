@@ -15,6 +15,7 @@
  * in some other form, or another person's name, can still pass.
  */
 import { Patient, PatientStatus } from '../types';
+import { pacStage } from './calculations';
 
 export interface AiPatientSummary {
   /** "Patient 1", "Patient 2"… Never the real name. */
@@ -101,7 +102,7 @@ export function buildAiPayload(
         procedure: p.procedure ? clean(p.procedure) : undefined,
         daysAdmitted,
         pod: p.pod,
-        pacStatus: p.pacStatus,
+        pacStatus: pacStage(p),
         patientStatus: p.patientStatus,
         latestVitals: latest ? {
           bp: latest.bpSystolic != null && latest.bpDiastolic != null

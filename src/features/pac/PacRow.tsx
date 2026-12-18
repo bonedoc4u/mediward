@@ -6,6 +6,7 @@ import React from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Patient, PacStatus } from '../../../types';
 import { formatDayMonth } from '../../../utils/dates';
+import { pacStage } from '../../../utils/calculations';
 import { isPacUrgent, pacOtDate, pacOutstanding } from './pacRules';
 
 interface Props {
@@ -37,13 +38,13 @@ const PacRow: React.FC<Props> = ({ patient, today, tomorrow, onOpen }) => {
   const ot = pacOtDate(patient);
   const urgent = isPacUrgent(patient, tomorrow);
   const outstanding = pacOutstanding(patient);
-  const fit = patient.pacStatus === PacStatus.Fit;
+  const stage = pacStage(patient);
 
   return (
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`${patient.name}, ${patient.ward} bed ${patient.bed}, ${patient.diagnosis}. ${patient.pacStatus}. ${otLabel(ot, today, tomorrow)}. Open PAC`}
+      aria-label={`${patient.name}, ${patient.ward} bed ${patient.bed}, ${patient.diagnosis}. ${stage}. ${otLabel(ot, today, tomorrow)}. Open PAC`}
       className={`w-full min-h-11 flex items-center gap-3 px-3 py-2.5 rounded-card border bg-surface-card text-left transition-colors hover:border-accent ${
         urgent ? 'border-vital-critical-border' : 'border-line'
       }`}
@@ -54,8 +55,8 @@ const PacRow: React.FC<Props> = ({ patient, today, tomorrow, onOpen }) => {
       <span className="flex-1 min-w-0">
         <span className="flex items-center gap-2">
           <span className="font-semibold text-ink truncate">{patient.name}</span>
-          <span className={`shrink-0 px-1.5 py-px rounded text-xs font-semibold border ${PAC_BADGE[patient.pacStatus] ?? PAC_BADGE[PacStatus.Pending]}`}>
-            {patient.pacStatus.replace('PAC ', '')}
+          <span className={`shrink-0 px-1.5 py-px rounded text-xs font-semibold border ${PAC_BADGE[stage] ?? PAC_BADGE[PacStatus.Pending]}`}>
+            {stage.replace('PAC ', '')}
           </span>
         </span>
         <span className="block text-sm text-ink-muted truncate">
@@ -64,14 +65,10 @@ const PacRow: React.FC<Props> = ({ patient, today, tomorrow, onOpen }) => {
         <span className={`block text-sm ${urgent ? 'font-semibold text-vital-critical-fg' : 'text-ink-muted'}`}>
           {otLabel(ot, today, tomorrow)}
         </span>
-        {/* Seen with nothing outstanding: nothing to say, unless still Pending. */}
-        {!fit && (outstanding.length > 0 || patient.pacStatus === PacStatus.Pending) && (
+        {stage === PacStatus.Pending && <span className="block text-sm text-ink">{outstanding[0]}</span>}
+        {(stage === PacStatus.Review || stage === PacStatus.Unfit) && (
           <span className="block text-sm text-ink break-words">
-            {outstanding.length === 0
-              ? 'Seen by anaesthesia, no clearances added yet'
-              : outstanding[0] === 'Not seen by anaesthesia yet'
-                ? outstanding[0]
-                : `Waiting for: ${outstanding.join(', ')}`}
+            {outstanding.length > 0 ? `Waiting for: ${outstanding.join(', ')}` : 'Seen, no advice added yet'}
           </span>
         )}
       </span>

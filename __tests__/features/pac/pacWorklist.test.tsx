@@ -37,16 +37,16 @@ describe('applyPacFlowChange (one rule for the PAC screen and Round Mode)', () =
     const p = applyPacFlowChange(patient(), flow({ branches: [branch('Medicine', true)] }));
     expect(p.pacStatus).toBe(PacStatus.Fit);
   });
-  it('goes back to Pending when a cleared item is undone', () => {
+  it('goes back to Review when a cleared item is undone', () => {
     const p = applyPacFlowChange(patient({ pacStatus: PacStatus.Fit }), flow({ branches: [branch('Medicine', false)] }));
-    expect(p.pacStatus).toBe(PacStatus.Pending);
+    expect(p.pacStatus).toBe(PacStatus.Review);
   });
-  it('leaves Review and Unfit alone (set by hand)', () => {
+  it('leaves an old Unfit alone', () => {
     expect(applyPacFlowChange(patient({ pacStatus: PacStatus.Unfit }), flow({ branches: [branch('Medicine', false)] })).pacStatus).toBe(PacStatus.Unfit);
   });
   it('Round Mode uses the shared rule, not its own copy', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../../components/RoundMode.tsx'), 'utf8');
-    expect(src).toContain('applyPacFlowChange(patient, updated)');
+    expect(src).toContain('<PacEditor');
     expect(src).not.toMatch(/branches\.every\(b => b\.isDone\)/);
   });
 });

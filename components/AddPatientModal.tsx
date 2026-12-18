@@ -11,8 +11,8 @@ import { useComorbidityPresets } from '../hooks/useComorbidityPresets';
 import PresetEditor from './admission/PresetEditor';
 import { validateName, validateDiagnosis, validateMobile } from '../utils/patientValidation';
 import { todayYmd } from '../utils/dates';
-import { reconcilePlannedDos, wardOptionsForPatient } from '../utils/calculations';
-import { withPacStatus } from '../src/features/pac/pacRules';
+import { pacStage, reconcilePlannedDos, wardOptionsForPatient } from '../utils/calculations';
+import { pacStatusBlock, withPacStatus } from '../src/features/pac/pacRules';
 
 interface Props {
   isOpen: boolean;
@@ -161,7 +161,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
         doa: initialData.doa,
         procedure: initialData.procedure || '',
         dos: initialData.dos || '',
-        pacStatus: initialData.pacStatus,
+        pacStatus: pacStage(initialData),
         patientStatus: initialData.patientStatus,
         admissionSource: initialData.admissionSource ?? '',
       };
@@ -533,7 +533,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
         doa: initialData.doa,
         procedure: initialData.procedure || '',
         dos: initialData.dos || '',
-        pacStatus: initialData.pacStatus,
+        pacStatus: pacStage(initialData),
         patientStatus: initialData.patientStatus,
         admissionSource: initialData.admissionSource ?? '',
       });
@@ -659,8 +659,14 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
     sessionStorage.removeItem(STEP_KEY);
     // A PAC status changed here follows the same rule as on the PAC screen,
     // so the database keeps it (see withPacStatus).
-    const pacChanged = initialData && patientData.pacStatus !== initialData.pacStatus;
-    onSave(pacChanged ? withPacStatus(patientData, patientData.pacStatus) : patientData);
+    // Left alone, it is saved exactly as it was: someone without PAC rights
+    // editing a phone number must not send a PAC change.
+    if (initialData) {
+      const pacChanged = patientData.pacStatus !== pacStage(initialData);
+      onSave(pacChanged ? withPacStatus(patientData, patientData.pacStatus) : { ...patientData, pacStatus: initialData.pacStatus });
+    } else {
+      onSave(patientData);
+    }
     onClose();
   };
 
@@ -698,6 +704,11 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
     onSave(patientData);
     onClose();
   };
+
+  // Same three choices as the PAC screen, without those that contradict what
+  // PAC advised; the patient's current status is always listed.
+  const pacOptions = [PacStatus.Pending, PacStatus.Review, PacStatus.Fit, PacStatus.Unfit].filter(s =>
+    s === formData.pacStatus || (s !== PacStatus.Unfit && !(initialData && pacStatusBlock(initialData, s))));
 
   const getTagColor = (tag: string) => COLORS[tag.length % COLORS.length];
 
@@ -1208,7 +1219,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
                   <BottomSheetPicker
                     title="PAC Status"
                     value={formData.pacStatus}
-                    options={Object.values(PacStatus).map(s => ({ value: s, label: s }))}
+                    options={pacOptions.map(s => ({ value: s, label: s }))}
                     onChange={val => setFormData({ ...formData, pacStatus: val as PacStatus })}
                   />
                 </div>
