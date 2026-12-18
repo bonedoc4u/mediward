@@ -37,10 +37,17 @@ export function pacOutstanding(patient: Patient): string[] {
 }
 
 /**
- * The patient with a new PAC status set by hand. Review, Unfit and Fit also
- * tick "Seen by anaesthesia", so the status and the tick cannot disagree.
+ * The patient with a new PAC status set by hand. Review and Unfit also tick
+ * "Seen by anaesthesia", so the status and the tick cannot disagree.
+ *
+ * Fit with no clearances listed (fit at the first visit) is saved WITHOUT the
+ * tick: the database rule validate_pac_flow() turns "seen, no clearances,
+ * Fit" back into Pending. Nothing is lost, as Fit itself means seen (pacSeen).
  */
 export function withPacStatus(patient: Patient, status: PacStatus): Patient {
+  if (status === PacStatus.Fit && !patient.pacFlow?.branches.length) {
+    return { ...patient, pacStatus: status, pacFlow: undefined };
+  }
   if (status === PacStatus.Pending || patient.pacFlow?.seenByAnaesthesia) return { ...patient, pacStatus: status };
   return { ...patient, pacStatus: status, pacFlow: { branches: [], ...patient.pacFlow, seenByAnaesthesia: true } };
 }

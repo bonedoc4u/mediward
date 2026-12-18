@@ -12,6 +12,7 @@ import PresetEditor from './admission/PresetEditor';
 import { validateName, validateDiagnosis, validateMobile } from '../utils/patientValidation';
 import { todayYmd } from '../utils/dates';
 import { reconcilePlannedDos, wardOptionsForPatient } from '../utils/calculations';
+import { withPacStatus } from '../src/features/pac/pacRules';
 
 interface Props {
   isOpen: boolean;
@@ -656,7 +657,10 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
       } : {}),
     };
     sessionStorage.removeItem(STEP_KEY);
-    onSave(patientData);
+    // A PAC status changed here follows the same rule as on the PAC screen,
+    // so the database keeps it (see withPacStatus).
+    const pacChanged = initialData && patientData.pacStatus !== initialData.pacStatus;
+    onSave(pacChanged ? withPacStatus(patientData, patientData.pacStatus) : patientData);
     onClose();
   };
 
