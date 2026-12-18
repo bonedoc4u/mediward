@@ -14,6 +14,8 @@ interface Props {
   today: string;
   tomorrow: string;
   onOpen: () => void;
+  /** This patient's PAC is the one showing beside the list. */
+  selected?: boolean;
 }
 
 /** PAC Pending stays neutral (it is the normal pre-op state, not an alarm). */
@@ -34,7 +36,7 @@ export function otLabel(ot: string | undefined, today: string, tomorrow: string)
 
 const shortBed = (bed: string) => (bed.includes('-') ? bed.split('-').pop()! : bed);
 
-const PacRow: React.FC<Props> = ({ patient, today, tomorrow, onOpen }) => {
+const PacRow: React.FC<Props> = ({ patient, today, tomorrow, onOpen, selected = false }) => {
   const ot = pacOtDate(patient);
   const urgent = isPacUrgent(patient, tomorrow);
   const outstanding = pacOutstanding(patient);
@@ -44,9 +46,10 @@ const PacRow: React.FC<Props> = ({ patient, today, tomorrow, onOpen }) => {
     <button
       type="button"
       onClick={onOpen}
+      aria-current={selected || undefined}
       aria-label={`${patient.name}, ${patient.ward} bed ${patient.bed}, ${patient.diagnosis}. ${stage}. ${otLabel(ot, today, tomorrow)}. Open PAC`}
-      className={`w-full min-h-11 flex items-center gap-3 px-3 py-2.5 rounded-card border bg-surface-card text-left transition-colors hover:border-accent ${
-        urgent ? 'border-vital-critical-border' : 'border-line'
+      className={`w-full min-h-11 flex items-center gap-3 px-3 py-2.5 rounded-card border text-left transition-colors hover:border-accent ${
+        selected ? 'border-accent bg-accent-soft' : `bg-surface-card ${urgent ? 'border-vital-critical-border' : 'border-line'}`
       }`}
     >
       <span className="shrink-0 w-10 h-10 rounded-control bg-accent text-white text-sm font-bold flex items-center justify-center tabular-nums">

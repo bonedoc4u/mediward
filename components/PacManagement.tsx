@@ -5,7 +5,8 @@
  * is their OT? One line per patient with a surgery still to come, soonest
  * OT first, the least ready first within a day; a not-fit patient with OT
  * tomorrow or sooner is outlined in red. Fit patients fold into "Cleared".
- * Tapping a line opens that patient's PAC (status + flowchart) in a panel.
+ * Choosing a line shows that patient's PAC (status and advice): beside the
+ * list on a wide screen, in a slide-over on a tablet or phone.
  *
  * It used to be one tall card per patient with the whole flowchart open and
  * a block of instructions on top: one patient per phone screen, sorted by
@@ -18,6 +19,8 @@ import { localYmd, todayYmd } from '../utils/dates';
 import { pacOtDate, pacWorklist } from '../src/features/pac/pacRules';
 import PacRow, { otLabel } from '../src/features/pac/PacRow';
 import PacSheet from '../src/features/pac/PacSheet';
+import PacPanel from '../src/features/pac/PacPanel';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 
 interface Props {
   patients: Patient[];
@@ -35,19 +38,23 @@ const PacManagement: React.FC<Props> = ({ patients, onUpdatePatient }) => {
   const { waiting, cleared } = useMemo(() => pacWorklist(patients), [patients]);
   const [openIp, setOpenIp] = useState<string | null>(null);
   const [showCleared, setShowCleared] = useState(false);
+  const beside = useMediaQuery('(min-width: 1100px)');
+  const tablet = useMediaQuery('(min-width: 768px)');
   // Read the live record, so the panel shows each change as it is saved.
   const open = openIp ? patients.find(p => p.ipNo === openIp) ?? null : null;
 
   const row = (p: Patient) => (
     <li key={p.ipNo}>
-      <PacRow patient={p} today={today} tomorrow={tomorrow} onOpen={() => setOpenIp(p.ipNo)} />
+      <PacRow patient={p} today={today} tomorrow={tomorrow} onOpen={() => setOpenIp(p.ipNo)} selected={beside && p.ipNo === openIp} />
     </li>
   );
 
-  return (
-    <div className="space-y-3 pb-24 md:pb-6">
+  const otText = open ? otLabel(pacOtDate(open), today, tomorrow) : '';
+
+  const list = (
+    <div className="space-y-3 pb-24 md:pb-6 min-w-0">
       <p className="text-sm text-ink-muted">
-        Patients waiting for surgery, soonest OT first. Tap a patient to update their PAC.
+        Patients waiting for surgery, soonest OT first. {beside ? 'Choose' : 'Tap'} a patient to update their PAC.
       </p>
 
       {waiting.length > 0 ? (
@@ -74,13 +81,37 @@ const PacManagement: React.FC<Props> = ({ patients, onUpdatePatient }) => {
         </section>
       )}
 
+    </div>
+  );
+
+  if (beside) {
+    return (
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6 items-start">
+        {list}
+        {/* Stays in view while the list scrolls. */}
+        <section
+          aria-label={open ? `PAC for ${open.name}` : 'PAC'}
+          className="sticky top-0 max-h-[calc(100vh-4rem)] flex flex-col rounded-card border border-line bg-surface-card shadow-card"
+        >
+          {open
+            ? <PacPanel patient={open} otText={otText} onUpdatePatient={onUpdatePatient} />
+            : <p className="p-8 text-center text-sm text-ink-muted">Choose a patient from the list to see and update their PAC.</p>}
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {list}
       <PacSheet
         patient={open}
-        otText={open ? otLabel(pacOtDate(open), today, tomorrow) : ''}
+        otText={otText}
+        side={tablet ? 'right' : 'bottom'}
         onClose={() => setOpenIp(null)}
         onUpdatePatient={onUpdatePatient}
       />
-    </div>
+    </>
   );
 };
 
