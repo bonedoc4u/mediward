@@ -2,7 +2,7 @@ import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react'
 import { useApp, useConfig, usePatients } from '../contexts/AppContext';
 import { Patient, PatientStatus, ToDoItem, ManagementPlan } from '../types';
 import { patientStatusLabel } from '../src/features/patient/statusLabel';
-import { getStatusColor, sortByBed } from '../utils/calculations';
+import { getStatusColor, pacStage, sortByBed } from '../utils/calculations';
 import { generateId } from '../utils/sanitize';
 import DoneFold from '../src/features/patient/DoneFold';
 import { planChoices } from '../src/features/rounds/planChoices';
@@ -13,8 +13,7 @@ import {
   AlertTriangle, Calendar, ClipboardCheck, Plus, Scissors, Leaf, HeartPulse,
   LogOut, Check, Trash2
 } from 'lucide-react';
-import PacFlowChart from './PacFlowChart';
-import { applyPacFlowChange } from '../src/features/pac/pacRules';
+import PacEditor from '../src/features/pac/PacEditor';
 import { RoundModeOfflineBanner } from './RoundModeOfflineBanner';
 import { useNetworkQuality } from '../hooks/useNetworkQuality';
 import { formatDayMonth, localYmd, todayYmd } from '../utils/dates';
@@ -707,8 +706,8 @@ const RoundMode: React.FC = () => {
           <div className="flex items-center gap-2 flex-wrap">
             {/* PAC matters until the operation, as on the ward card. */}
             {!patient.dos && (
-              <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${getStatusColor(patient.pacStatus)}`}>
-                {patient.pacStatus}
+              <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${getStatusColor(pacStage(patient))}`}>
+                {pacStage(patient)}
               </span>
             )}
             {patientStatusLabel(patient.patientStatus) && (
@@ -841,11 +840,7 @@ const RoundMode: React.FC = () => {
                 {isSaved && <span className="text-vital-normal-fg text-xs font-semibold">· Saved ✓</span>}
               </div>
               <WriteArea permission="pac:write" quiet blockTaps>
-              <PacFlowChart
-                pacFlow={patient.pacFlow}
-                patientIpNo={patient.ipNo}
-                onChange={(updated) => updatePatient(applyPacFlowChange(patient, updated))}
-              />
+              <PacEditor key={patient.ipNo} patient={patient} onChange={updatePatient} />
               </WriteArea>
             </div>
           )}

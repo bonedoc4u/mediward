@@ -54,4 +54,22 @@ describe('PAC status in the Edit Patient form', () => {
     expect(saved.pacStatus).toBe(PacStatus.Fit);
     expect(saved.pacFlow?.seenByAnaesthesia ?? false).toBe(false);   // "seen, no clearances, Fit" is what the database undoes
   });
+
+  it('shows an older "Pending but seen" record as Review, and saves it unchanged if not touched', () => {
+    const onSave = vi.fn();
+    openLastStep(onSave);
+    expect(screen.getByRole('button', { name: 'PAC Review' })).toBeInTheDocument();
+    submit();
+    const saved = onSave.mock.calls[0][0] as Patient;
+    expect(saved.pacStatus).toBe(PacStatus.Pending);
+    expect(saved.pacFlow).toEqual(seen.pacFlow);
+  });
+
+  it('offers Pending, Review and Fit, not Unfit', () => {
+    openLastStep(vi.fn());
+    fireEvent.click(screen.getByRole('button', { name: 'PAC Review' }));
+    const list = within(screen.getByRole('listbox'));
+    expect(list.getByText('PAC Pending')).toBeInTheDocument();
+    expect(list.queryByText('PAC Unfit')).not.toBeInTheDocument();
+  });
 });

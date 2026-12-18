@@ -3,7 +3,7 @@ import { Patient, PacChecklistItem, PatientStatus } from '../types';
 import { useConfig } from '../contexts/ConfigContext';
 import { Calendar, CheckSquare, Square, UserCheck, AlertCircle } from 'lucide-react';
 import { localYmd } from '../utils/dates';
-import { isPendingSurgicalCandidate } from '../utils/calculations';
+import { isPendingSurgicalCandidate, pacStage } from '../utils/calculations';
 import WriteArea from '../src/features/permissions/WriteArea';
 
 interface Props {
@@ -188,7 +188,7 @@ const PreOpPrep: React.FC<Props> = ({ patients, onUpdatePatient }) => {
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-xs font-bold text-red-600 bg-red-100 px-2 py-1 rounded-full">
-                    <AlertCircle className="w-3 h-3" /> PAC PENDING
+                    <AlertCircle className="w-3 h-3" /> {pacStage(patient).toUpperCase()}
                   </span>
                 )}
               </div>

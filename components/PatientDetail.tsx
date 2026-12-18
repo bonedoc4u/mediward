@@ -3,7 +3,7 @@ import { useApp, useConfig } from '../contexts/AppContext';
 import { PatientStatus } from '../types';
 import { patientStatusLabel } from '../src/features/patient/statusLabel';
 import { can } from '../utils/permissions';
-import { getLabTrend, needsPac, isPendingSurgicalCandidate, wardOptionsForPatient, isShortDiagnosisCode } from '../utils/calculations';
+import { getLabTrend, needsPac, pacStage, isPendingSurgicalCandidate, wardOptionsForPatient, isShortDiagnosisCode } from '../utils/calculations';
 import {
   ArrowLeft, Phone, MessageCircle, Activity, FileImage,
   Droplet, ClipboardCheck, HeartPulse,
@@ -150,7 +150,7 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
   const daysSinceAdmission = Math.floor((Date.now() - new Date(patient.doa).getTime()) / 86_400_000);
   const isAlreadyDischarged = patient.patientStatus === PatientStatus.Discharged;
   const statusBadge        = STATUS_BADGE[patient.patientStatus] ?? DEFAULT_STATUS;
-  const pacBadge           = PAC_BADGE[patient.pacStatus] ?? PAC_BADGE['PAC Pending'];
+  const pacBadge           = PAC_BADGE[pacStage(patient)] ?? PAC_BADGE['PAC Pending'];
   const isDiagCode         = isShortDiagnosisCode(patient.diagnosis);
   const moveBedWardOptions = wardOptionsForPatient(wards, patient.unit);
 
@@ -281,7 +281,7 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
           {needsPac(patient) ? (isPendingSurgicalCandidate(patient) && (
             <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${pacBadge.bg} ${pacBadge.text} ${pacBadge.border}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${pacBadge.dot}`} />
-              {patient.pacStatus}
+              {pacStage(patient)}
             </span>
           )) : (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border bg-vital-normal-surface text-vital-normal-fg border-vital-normal-border">
@@ -500,7 +500,7 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-[10px] font-bold uppercase tracking-widest text-ink-faint">PAC / Pre-Op Clearance</p>
-          <p className={`text-base font-bold mt-0.5 ${pacBadge.text}`}>{patient.pacStatus}</p>
+          <p className={`text-base font-bold mt-0.5 ${pacBadge.text}`}>{pacStage(patient)}</p>
           {patient.pacChecklist && (
             <p className="text-[11px] text-ink-faint mt-0.5 truncate">
               {Object.values(patient.pacChecklist).filter(Boolean).length} items completed

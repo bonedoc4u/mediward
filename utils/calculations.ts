@@ -141,13 +141,31 @@ export const hasPendingSurgery = (p: Patient): boolean => !p.dos || !!p.plannedD
 export const isPendingSurgicalCandidate = (p: Patient): boolean =>
   hasPendingSurgery(p) && needsPac(p);
 
+/** The PAC status to show and act on:
+ *   Pending: PAC has not seen the patient yet
+ *   Review:  seen, and advised things to do before surgery
+ *   Fit:     fit, at the first visit or after review
+ *  Older records can say Pending although PAC has seen the patient (a separate
+ *  "seen" tick, or clearances listed); by these meanings they are in Review.
+ *  Unfit is no longer offered but stays on records that already have it. */
+export const pacStage = (p: Pick<Patient, 'pacStatus' | 'pacFlow'>): PacStatus =>
+  p.pacStatus === PacStatus.Pending && (p.pacFlow?.seenByAnaesthesia || !!p.pacFlow?.branches?.length)
+    ? PacStatus.Review
+    : p.pacStatus;
+
+/** A surgery is still to come and the patient is not PAC Fit, whether PAC has
+ *  seen them or not. Urgency colours, order and alerts use this, so a patient
+ *  in Review is not treated as cleared. */
+export const isPacNotFit = (p: Patient): boolean =>
+  isPendingSurgicalCandidate(p) && p.pacStatus !== PacStatus.Fit;
+
 /** Single rule for "still waiting for PAC": a surgery is still to come and
- *  PAC is still pending. pacStatus is not cleared when a surgery is recorded,
+ *  PAC has not seen the patient yet. pacStatus is not cleared when a surgery is recorded,
  *  so an operated patient can keep "PAC Pending" for the rest of the stay;
  *  checking pacStatus alone counted them in the ward's PAC count, filter,
  *  unit badges and urgency colours. Every "PAC pending" check uses this. */
 export const isAwaitingPac = (p: Patient): boolean =>
-  isPendingSurgicalCandidate(p) && p.pacStatus === PacStatus.Pending;
+  isPendingSurgicalCandidate(p) && pacStage(p) === PacStatus.Pending;
 
 /** When a surgery date is set/corrected directly (e.g. via the Edit Patient
  *  form, rather than the dedicated "Add Surgery" action), any existing
@@ -189,7 +207,7 @@ export const getTriagePriority = (p: Patient): number => {
   if (p.patientStatus === PatientStatus.Critical) return 0;
   if (p.pod === 1) return 1;
   if (p.pod === 2) return 2;
-  if (isAwaitingPac(p)) return 3;
+  if (isPacNotFit(p)) return 3;
   if (p.patientStatus === PatientStatus.Review) return 4;
   if (p.patientStatus === PatientStatus.DischargeReady) return 6;
   return 5;
@@ -200,7 +218,7 @@ export const getTriageBorderClass = (p: Patient): string => {
   if (p.patientStatus === PatientStatus.WentHome)   return 'border-l-4 border-l-violet-400';
   if (p.patientStatus === PatientStatus.Critical)   return 'border-l-4 border-l-red-500';
   if (p.pod !== undefined && p.pod <= 2)            return 'border-l-4 border-l-teal-500';
-  if (isAwaitingPac(p)) return 'border-l-4 border-l-orange-500';
+  if (isPacNotFit(p)) return 'border-l-4 border-l-orange-500';
   if (p.patientStatus === PatientStatus.DischargeReady) return 'border-l-4 border-l-emerald-400';
   return 'border-l-4 border-l-slate-100';
 };
@@ -376,8 +394,8 @@ export function generateNotifications(patients: Patient[]): AppNotification[] {
       }
     }
 
-    // 4. PAC Pending for > 3 days (not applicable to conservative patients)
-    if (isAwaitingPac(p)) {
+    // 4. Not PAC Fit for > 3 days (not applicable to conservative patients)
+    if (isPacNotFit(p)) {
       const admDate = new Date(p.doa);
       const daysSinceAdm = Math.floor((today.getTime() - admDate.getTime()) / (1000 * 60 * 60 * 24));
       if (daysSinceAdm >= 3) {

@@ -1,6 +1,6 @@
 import { Patient, PacStatus } from '../types';
 import { localYmd, todayYmd } from './dates';
-import { needsPac } from './calculations';
+import { needsPac, pacStage } from './calculations';
 
 export interface SmartAlert {
   type: 'critical' | 'warning' | 'info';
@@ -12,11 +12,15 @@ export function getSmartAlerts(patient: Patient): SmartAlert[] {
   const today    = todayYmd();
   const tomorrow = localYmd(new Date(Date.now() + 86_400_000));
 
-  if (needsPac(patient) && patient.dos === today && patient.pacStatus === PacStatus.Pending)
-    alerts.push({ type: 'critical', message: 'Surgery TODAY — PAC not cleared!' });
+  // Anything but Fit is not cleared. This used to skip Review and Unfit, and
+  // to look only at `dos`, so a planned OT date (plannedDos) never warned.
+  const notFit = needsPac(patient) && patient.pacStatus !== PacStatus.Fit;
+  const otOn = (day: string) => patient.dos === day || patient.plannedDos === day;
 
-  if (needsPac(patient) && patient.dos === tomorrow && patient.pacStatus === PacStatus.Pending)
-    alerts.push({ type: 'warning', message: 'Surgery tomorrow — PAC still pending' });
+  if (notFit && otOn(today))
+    alerts.push({ type: 'critical', message: `Surgery TODAY — not cleared (${pacStage(patient)})` });
+  else if (notFit && otOn(tomorrow))
+    alerts.push({ type: 'warning', message: `Surgery tomorrow — not cleared (${pacStage(patient)})` });
 
   if ((patient.pod === 1 || patient.pod === 2) && patient.todos.some(t => !t.isDone))
     alerts.push({ type: 'warning', message: `POD ${patient.pod} — overdue orders` });

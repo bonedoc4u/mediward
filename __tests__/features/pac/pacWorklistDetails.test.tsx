@@ -49,14 +49,14 @@ describe('PAC worklist line', () => {
 });
 
 describe('PAC panel', () => {
-  it('choosing Unfit also ticks "Seen by anaesthesia", and saves quietly', async () => {
+  it('choosing Review also ticks "Seen by anaesthesia", and saves quietly', async () => {
     const onUpdate = vi.fn();
     render(<PacManagement patients={[patient()]} onUpdatePatient={onUpdate} />);
     fireEvent.click(line());
     const panel = await screen.findByRole('dialog');
-    fireEvent.click(within(within(panel).getByRole('group', { name: 'PAC status' })).getByRole('button', { name: 'Unfit' }));
+    fireEvent.click(within(within(panel).getByRole('group', { name: 'PAC status' })).getByRole('button', { name: 'Review' }));
     const [saved, opts] = onUpdate.mock.calls[0];
-    expect(saved.pacStatus).toBe(PacStatus.Unfit);
+    expect(saved.pacStatus).toBe(PacStatus.Review);
     expect(saved.pacFlow?.seenByAnaesthesia).toBe(true);
     expect(opts).toEqual({ quiet: true });
   });
@@ -66,7 +66,10 @@ describe('PAC panel', () => {
     render(<PacManagement patients={[patient()]} onUpdatePatient={onUpdate} />);
     fireEvent.click(line());
     const panel = await screen.findByRole('dialog');
-    fireEvent.click(within(panel).getByRole('button', { name: /Not seen by anaesthesia yet/ }));
+    fireEvent.click(within(panel).getByRole('button', { name: /Add what PAC advised/ }));
+    fireEvent.change(within(panel).getByRole('textbox', { name: 'New clearance' }), { target: { value: 'Cardiology' } });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Add' }));
+    expect(onUpdate.mock.calls[0][0].pacStatus).toBe(PacStatus.Review);   // advice means PAC has seen the patient
     expect(onUpdate.mock.calls[0][1]).toEqual({ quiet: true });
   });
 

@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useCallback, memo } from 'react';
 import { Patient, ToDoItem, PatientStatus, DailyRound, PacStatus } from '../types';
 import { useConfig } from '../contexts/AppContext';
-import { getStatusColor, sortByBed, groupByWard, hasPendingSurgery } from '../utils/calculations';
+import { getStatusColor, sortByBed, groupByWard, hasPendingSurgery, pacStage } from '../utils/calculations';
 
 /** Show only the bed suffix, e.g. "24-01" → "01", "1A" → "1A" */
 const shortBed = (bed: string) => bed.includes('-') ? bed.split('-').pop()! : bed;
@@ -39,10 +39,10 @@ const PatientRoundCard = memo(({
 
   // Pre-op patient: a surgery still to come (incl. a planned second one), not discharged
   const isPreOp = hasPendingSurgery(patient) && patient.patientStatus !== PatientStatus.Discharged;
-  // PAC still needs work (only relevant for pre-op patients)
-  const isPacPending = isPreOp && patient.pacStatus === PacStatus.Pending;
-  // PAC has been cleared but surgery not done yet
-  const isPacCleared = isPreOp && patient.pacStatus !== PacStatus.Pending;
+  // Only Fit is cleared. Review and Unfit used to show here as "PAC cleared".
+  const pac = pacStage(patient);
+  const isPacCleared = isPreOp && pac === PacStatus.Fit;
+  const isPacOpen = isPreOp && !isPacCleared;
 
   return (
     <div className="bg-surface-card rounded-lg shadow-sm border border-line overflow-hidden">
@@ -73,8 +73,8 @@ const PatientRoundCard = memo(({
           )}
           {/* PAC badge: only show for pre-op patients — post-op (dos set) means surgery is done */}
           {!patient.dos && (
-            <span className={`px-2 py-0.5 rounded text-xs font-medium border ${getStatusColor(patient.pacStatus)}`}>
-              {patient.pacStatus}
+            <span className={`px-2 py-0.5 rounded text-xs font-medium border ${getStatusColor(pac)}`}>
+              {pac}
             </span>
           )}
           <span className={`px-2 py-0.5 rounded text-xs font-medium border ${
@@ -119,17 +119,17 @@ const PatientRoundCard = memo(({
           )}
 
           {/* PAC status hint — only for pre-op patients */}
-          {isPacPending && (
+          {isPacOpen && (
             <div className="flex items-center gap-1.5 text-xs text-vital-warning-fg bg-vital-warning-surface border border-vital-warning-border rounded-lg px-2.5 py-1.5">
               <HeartPulse className="w-3.5 h-3.5 shrink-0" />
-              PAC pending — update clearance in Ward Rounds
+              {pac === PacStatus.Pending ? 'PAC pending: not seen by PAC yet' : `${pac}: not cleared for surgery yet`}
             </div>
           )}
           {isPacCleared && (
             // emerald → vital-normal (same green-family alias as the management badge above)
             <div className="flex items-center gap-1.5 text-xs text-vital-normal-fg bg-vital-normal-surface border border-vital-normal-border rounded-lg px-2.5 py-1.5">
               <HeartPulse className="w-3.5 h-3.5 shrink-0" />
-              PAC cleared · {patient.pacStatus}
+              PAC cleared · {pac}
             </div>
           )}
         </div>
