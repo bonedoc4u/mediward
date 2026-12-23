@@ -6,6 +6,7 @@
  */
 import { Patient } from '../types';
 import { isAwaitingPac } from './calculations';
+import { allergyPrintText } from '../src/features/patient/allergyPrint';
 
 /** Post-op day from the surgery date (dos), 1-based: the day of surgery is POD 1.
  *  Undefined if there was no surgery yet or it is in the future. */
@@ -52,7 +53,12 @@ export async function exportShiftHandoverPDF(data: ShiftSnapshot, today: string)
   doc.line(20, 34, 190, 34);
 
   let y = 42;
+  const bottom = doc.internal.pageSize.getHeight() - 18; // clear of the footer
+  const room = (needed: number) => {
+    if (y + needed > bottom) { doc.addPage(); y = 20; }
+  };
   const section = (title: string, count: number) => {
+    room(20); // keep a heading with its first patient
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(13);
     doc.text(`${title} (${count})`, 20, y);
@@ -61,24 +67,28 @@ export async function exportShiftHandoverPDF(data: ShiftSnapshot, today: string)
     doc.setFontSize(10);
   };
   const row = (text: string) => {
-    doc.text(`• ${text}`, 26, y);
-    y += 6;
+    const lines: string[] = doc.splitTextToSize(`• ${text}`, 164);
+    room(lines.length * 5 + 1);
+    doc.text(lines, 26, y);
+    y += lines.length * 5 + 1;
   };
+  const patientRow = (p: Patient, detail: string) =>
+    row(`${p.name}  Bed ${p.bed}  —  ${detail}\n   ${allergyPrintText(p)}`);
   const gap = () => { y += 4; };
 
   section("Today's Surgeries", data.surgeryToday.length);
   if (data.surgeryToday.length === 0) { row('None scheduled'); }
-  else { data.surgeryToday.forEach(p => row(`${p.name}  Bed ${p.bed}  —  ${p.procedure ?? p.diagnosis}`)); }
+  else { data.surgeryToday.forEach(p => patientRow(p, p.procedure ?? p.diagnosis)); }
   gap();
 
   section('POD 0–1 Watch', data.pod01.length);
   if (data.pod01.length === 0) { row('None'); }
-  else { data.pod01.forEach(p => row(`${p.name}  Bed ${p.bed}  —  POD ${p.pod ?? '?'}`)); }
+  else { data.pod01.forEach(p => patientRow(p, `POD ${p.pod ?? '?'}`)); }
   gap();
 
   section('PAC Pending', data.pacPending.length);
   if (data.pacPending.length === 0) { row('All patients cleared'); }
-  else { data.pacPending.forEach(p => row(`${p.name}  Bed ${p.bed}  —  Admitted ${p.doa}`)); }
+  else { data.pacPending.forEach(p => patientRow(p, `Admitted ${p.doa}`)); }
   gap();
 
   section('Overdue Orders', data.overdueTodos.length);
@@ -86,7 +96,7 @@ export async function exportShiftHandoverPDF(data: ShiftSnapshot, today: string)
   else {
     data.overdueTodos.forEach(p => {
       const pending = p.todos.filter(t => !t.isDone).length;
-      row(`${p.name}  Bed ${p.bed}  —  ${pending} pending order${pending > 1 ? 's' : ''}`);
+      patientRow(p, `${pending} pending order${pending > 1 ? 's' : ''}`);
     });
   }
 
@@ -94,7 +104,10 @@ export async function exportShiftHandoverPDF(data: ShiftSnapshot, today: string)
   const pageH = doc.internal.pageSize.getHeight();
   doc.setFontSize(8);
   doc.setTextColor(150);
-  doc.text('MediWard — Confidential clinical document. Not for public distribution.', 20, pageH - 10);
+  for (let page = 1; page <= doc.getNumberOfPages(); page++) {
+    doc.setPage(page);
+    doc.text('MediWard — Confidential clinical document. Not for public distribution.', 20, pageH - 10);
+  }
 
   doc.save(`shift-handover-${today}.pdf`);
 }

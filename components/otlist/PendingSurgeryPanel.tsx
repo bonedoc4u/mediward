@@ -3,6 +3,7 @@ import { useDraggable } from '@dnd-kit/core';
 import { Search, GripVertical, Plus } from 'lucide-react';
 import { Patient } from '../../types';
 import { PENDING_ID_PREFIX } from '../../utils/otListTypes';
+import AllergyStatus from '../../src/features/patient/AllergyStatus';
 
 function daysPending(doa: string): number {
   const admitted = new Date(doa + 'T00:00:00');
@@ -51,6 +52,7 @@ function PendingCard({ patient, onAssign }: PendingCardProps) {
           {patient.name} <span className="text-ink-muted font-normal">({patient.ipNo})</span>
         </div>
         <div className="text-xs text-ink truncate">{patient.diagnosis}</div>
+        <AllergyStatus patient={patient} className="mt-0.5 text-xs" />
         <div className="text-xs text-ink-muted mt-0.5">Pending {daysPending(patient.doa)}d</div>
       </div>
       {/* bg-accent-soft/hover:bg-accent-soft (no visible hover shift) matches the verified

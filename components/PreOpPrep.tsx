@@ -5,6 +5,7 @@ import { Calendar, CheckSquare, Square, UserCheck, AlertCircle } from 'lucide-re
 import { localYmd } from '../utils/dates';
 import { isPendingSurgicalCandidate, pacStage } from '../utils/calculations';
 import WriteArea from '../src/features/permissions/WriteArea';
+import AllergyStatus from '../src/features/patient/AllergyStatus';
 
 interface Props {
   patients: Patient[];
@@ -111,6 +112,7 @@ const PreOpPrep: React.FC<Props> = ({ patients, onUpdatePatient }) => {
                   <span className="text-xs bg-slate-100 px-1.5 py-0.5 rounded text-slate-600">Bed {p.bed}</span>
                 </div>
                 <p className="text-xs text-slate-500 truncate">{p.diagnosis}</p>
+                <AllergyStatus patient={p} className="text-xs" />
                 <button
                   onClick={() => handleDateAssignment(p, filterDate)}
                   className="mt-1 w-full bg-teal-600 hover:bg-teal-700 text-white text-xs py-1.5 rounded font-medium transition-colors"
@@ -150,6 +152,9 @@ const PreOpPrep: React.FC<Props> = ({ patients, onUpdatePatient }) => {
                   Remove from list
                 </button>
               </div>
+
+              {/* Before the checklist, which includes the pre-op antibiotic */}
+              <AllergyStatus patient={patient} variant="banner" />
 
               <div className="p-4 bg-slate-50/30 border-b border-slate-100">
                 <p className="text-sm font-medium text-slate-700">

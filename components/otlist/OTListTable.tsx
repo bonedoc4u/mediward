@@ -8,7 +8,9 @@ import {
 import { useDroppable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import BottomSheetPicker from '../ui/BottomSheetPicker';
+import { Patient } from '../../types';
 import { OTPatient, OTType, getTableOptionsForType } from '../../utils/otListTypes';
+import OTRowAllergy from './OTRowAllergy';
 
 /** Exported for tests. */
 export const SortableRow = ({ id, children, className }: { id: string, children: React.ReactNode, className?: string }) => {
@@ -84,6 +86,8 @@ function CategoryDropZone({ category, isEmpty, isHighlighted, children }: { cate
 }
 
 interface OTListTableProps {
+  /** The live records, for each row's current allergy answer. */
+  patients: readonly Patient[];
   activeTab: OTType;
   groupedItems: Record<string, OTPatient[]>;
   onUpdateEntry: (id: string, field: keyof OTPatient, value: string) => void;
@@ -91,7 +95,7 @@ interface OTListTableProps {
   dragOverCategory: string | null;
 }
 
-const OTListTable: React.FC<OTListTableProps> = ({ activeTab, groupedItems, onUpdateEntry, onRemove, dragOverCategory }) => {
+const OTListTable: React.FC<OTListTableProps> = ({ patients, activeTab, groupedItems, onUpdateEntry, onRemove, dragOverCategory }) => {
   const options = getTableOptionsForType(activeTab);
 
   return (
@@ -165,6 +169,7 @@ const OTListTable: React.FC<OTListTableProps> = ({ activeTab, groupedItems, onUp
                                   className="w-full bg-transparent border-none focus:ring-0 p-0 font-medium"
                                   placeholder="Name"
                               />
+                              <OTRowAllergy row={patient} patients={patients} />
                           </td>
                           <td className="p-4 text-ink">
                               <div className="flex gap-1 items-center">

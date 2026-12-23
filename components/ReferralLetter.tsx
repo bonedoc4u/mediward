@@ -5,6 +5,8 @@
 import React, { useState } from 'react';
 import { X, Download, FileText } from 'lucide-react';
 import { Patient } from '../types';
+import AllergyStatus from '../src/features/patient/AllergyStatus';
+import { allergyPrintText } from '../src/features/patient/allergyPrint';
 import { FRACTURE_REGIONS, capitalizeSide } from '../utils/fractureClassifications';
 
 /** "Neck of Femur (Right): Garden IV, Pauwels III" per fracture, joined with "; ". */
@@ -65,6 +67,9 @@ const ReferralLetter: React.FC<Props> = ({ patient, hospitalName, referringDocto
       line(`URGENCY: ${urgency.toUpperCase()}`, 12, true); gap(2);
       line('REASON FOR REFERRAL', 11, true);
       line(reason || '(Please complete)', 10); gap();
+      // Its own line, not part of the summary text, which can be edited or cleared.
+      line('DRUG ALLERGIES', 11, true);
+      line(allergyPrintText(patient), 10); gap();
       line('CLINICAL SUMMARY', 11, true);
       line(clinicalSummary, 10); gap();
       if (specificRequests) {
@@ -124,6 +129,11 @@ const ReferralLetter: React.FC<Props> = ({ patient, hospitalName, referringDocto
             <textarea value={reason} onChange={e => setReason(e.target.value)} rows={2}
               placeholder="Specific reason for referral..."
               className="mt-1 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm resize-none" />
+          </div>
+
+          <div>
+            <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide">Drug allergies (always printed)</p>
+            <AllergyStatus patient={patient} className="mt-1 text-sm" />
           </div>
 
           <div>

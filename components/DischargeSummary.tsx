@@ -9,6 +9,8 @@ import {
 import BottomSheetPicker from './ui/BottomSheetPicker';
 import FullListNotice from './discharge/FullListNotice';
 import { todayYmd } from '../utils/dates';
+import AllergyStatus from '../src/features/patient/AllergyStatus';
+import { allergyPrintText } from '../src/features/patient/allergyPrint';
 import { FRACTURE_REGIONS, capitalizeSide } from '../utils/fractureClassifications';
 
 /** "Neck of Femur (Right): Garden IV, Pauwels III" per fracture, joined with "; ". */
@@ -361,9 +363,10 @@ function formatMedEntry(e: MedEntry): string {
 }
 
 const MedicationPicker: React.FC<{
+  patient: Patient;
   value: string;
   onChange: (v: string) => void;
-}> = ({ value, onChange }) => {
+}> = ({ patient, value, onChange }) => {
   const { medications } = useConfig();
   const [entries, setEntries] = useState<MedEntry[]>(() => parseMedLines(value));
   const [search, setSearch] = useState('');
@@ -478,6 +481,8 @@ const MedicationPicker: React.FC<{
           </div>
         </div>
       )}
+
+      <AllergyStatus patient={patient} className="mb-2 text-sm" />
 
       {/* Search box */}
       <div className="relative">
@@ -882,6 +887,10 @@ const DischargeForm: React.FC<{
     sectionHeader('CONDITION AT DISCHARGE');
     bodyText(summary.conditionAtDischarge);
 
+    // Right above the medicines, for whoever dispenses them.
+    sectionHeader('DRUG ALLERGIES');
+    bodyText(allergyPrintText(patient));
+
     sectionHeader('DISCHARGE MEDICATIONS');
     bodyText(summary.dischargeMedications);
 
@@ -1013,6 +1022,10 @@ const DischargeForm: React.FC<{
             {label}
           </button>
         ))}
+      </div>
+
+      <div className="rounded-lg overflow-hidden border border-line">
+        <AllergyStatus patient={patient} variant="banner" className="border-b-0" />
       </div>
 
       {/* DAMA template */}
@@ -1152,6 +1165,7 @@ const DischargeForm: React.FC<{
             rows={2}
           />
           <MedicationPicker
+            patient={patient}
             value={summary.dischargeMedications}
             onChange={v => update('dischargeMedications', v)}
           />
