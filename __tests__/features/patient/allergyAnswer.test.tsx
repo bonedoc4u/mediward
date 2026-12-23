@@ -11,7 +11,7 @@ import type { Patient } from '../../../types';
 vi.mock('../../../contexts/AppContext', () => ({
   useConfig: () => ({
     wards: [{ name: 'Ortho A', active: true, sortOrder: 1, unit: [], isIcu: false }],
-    unitOptions: ['OR1', 'OR2'],
+    unitOptions: ['OR1', 'OR2'], icuWardNames: new Set<string>(),
   }),
   useAuth: () => ({ user: { id: 'u1', name: 'Test Doc', role: 'resident', unit: 'OR2', hospitalId: 'h1' } }),
   usePatients: () => ({ renamePatientIpNo: vi.fn() }),
@@ -20,6 +20,7 @@ vi.mock('../../../hooks/useComorbidityPresets', () => ({
   useComorbidityPresets: () => ({ comorbidityMap: [], saveComorbidityMap: vi.fn() }),
 }));
 vi.mock('../../../lib/supabase', () => ({ supabase: { functions: { invoke: vi.fn() } } }));
+vi.mock('jspdf', () => ({ jsPDF: vi.fn() }));
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false } }));
 
 import AddPatientModal from '../../../components/AddPatientModal';
@@ -27,6 +28,7 @@ import ConcurrentEditModal from '../../../components/ConcurrentEditModal';
 import ComorbiditiesSection from '../../../components/patient/ComorbiditiesSection';
 import StickyPatientHeader from '../../../components/patient/StickyPatientHeader';
 import PatientCard from '../../../src/features/ward/PatientCard';
+import DailyRounds from '../../../components/DailyRounds';
 import CompactPatientRow from '../../../src/features/ward/CompactPatientRow';
 import { patientToRow, parsePatientRow } from '../../../services/patientService';
 import { resolveSaveConflict } from '../../../utils/saveConflict';
@@ -208,6 +210,7 @@ describe('what every screen shows', () => {
   const screens: [string, (q: Patient) => React.ReactElement][] = [
     ['ward card', q => <PatientCard patient={q} today="2026-12-23" />],
     ['compact row', q => <CompactPatientRow patient={q} today="2026-12-23" />],
+    ['daily rounds', q => <DailyRounds patients={[q]} onUpdatePatient={() => {}} />],
     ['sticky header', q => <StickyPatientHeader patient={q} statusLabel="Fit" statusColor={status} visible />],
   ];
   it.each(screens)('%s: the three answers read differently', (_name, el) => {
