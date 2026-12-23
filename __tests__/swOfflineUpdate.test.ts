@@ -114,6 +114,7 @@ beforeEach(() => {
   vi.stubGlobal('registration', { scope: `${ORIGIN}/` });
   vi.stubGlobal('clients', { claim: async () => undefined });
   vi.stubGlobal('caches', caches);
+  vi.stubGlobal('navigator', { userAgent: 'test' }); // Node 20 (used in CI) has none
   vi.stubGlobal('Request', WorkerRequest);
   vi.stubGlobal('ExtendableEvent', ExtendableEvent);
   vi.stubGlobal('FetchEvent', FetchEvent);
