@@ -14,7 +14,7 @@
  * the 5–10 MB localStorage limit.
  */
 
-import { Patient } from '../types';
+import { LabResult, Patient } from '../types';
 import { saveToStorage, loadFromStorage, removeFromStorage } from './persistence';
 
 // v2: caches written before Nov 2026 hold patients that were loaded WITHOUT
@@ -55,8 +55,8 @@ export function saveActiveCache(patients: Patient[], hospitalId: string): void {
  */
 export const PATIENT_CACHE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 
-function loadFresh(key: string): PatientCache | null {
-  const cache = loadFromStorage<PatientCache>(key);
+function loadFresh<T extends { cachedAt: string }>(key: string): T | null {
+  const cache = loadFromStorage<T>(key);
   if (!cache) return null;
   const age = Date.now() - new Date(cache.cachedAt).getTime();
   if (isNaN(age) || age > PATIENT_CACHE_MAX_AGE_MS) {
@@ -85,10 +85,23 @@ export function loadAllCache(hospitalId: string): PatientCache | null {
   return loadFresh(allKey(hospitalId));
 }
 
+// ─── Lab results, by IP number (kept apart from the list, see usePatientLabs) ───
+
+const labsKey = (hospitalId: string) => `patients_labs_cache_${hospitalId}`;
+
+export function saveLabsCache(labs: Record<string, LabResult[]>, hospitalId: string): void {
+  saveToStorage(labsKey(hospitalId), { labs, cachedAt: new Date().toISOString() });
+}
+
+export function loadLabsCache(hospitalId: string): Record<string, LabResult[]> | null {
+  return loadFresh<{ labs: Record<string, LabResult[]>; cachedAt: string }>(labsKey(hospitalId))?.labs ?? null;
+}
+
 /** Clear all patient caches for a specific hospital (call on logout). */
 export function clearPatientCache(hospitalId: string): void {
   removeFromStorage(activeKey(hospitalId));
   removeFromStorage(allKey(hospitalId));
+  removeFromStorage(labsKey(hospitalId));
   dropLegacyCache(hospitalId);
 }
 
@@ -105,7 +118,7 @@ export function clearPatientCache(hospitalId: string): void {
 export function clearAllPatientCaches(): void {
   try {
     Object.keys(localStorage)
-      .filter(k => /^mediward_patients_(active|all)_cache_/.test(k))
+      .filter(k => /^mediward_patients_(active|all|labs)_cache_/.test(k))
       .forEach(k => localStorage.removeItem(k));
   } catch { /* storage unavailable — nothing cached either */ }
 }

@@ -16,6 +16,7 @@
  */
 import { Patient, PatientStatus } from '../types';
 import { pacStage } from './calculations';
+import { compareLabs } from '../src/features/labs/labOrder';
 
 export interface AiPatientSummary {
   /** "Patient 1", "Patient 2"… Never the real name. */
@@ -86,7 +87,7 @@ export function buildAiPayload(
       const doa = new Date(p.doa);
       const daysAdmitted = Math.max(0, Math.floor((today.getTime() - doa.getTime()) / 86_400_000));
       const recentLabs = [...(Array.isArray(p.labResults) ? p.labResults : [])]
-        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+        .sort((a, b) => compareLabs(b, a))
         .slice(0, 8)
         .map(l => ({ type: l.type, value: l.value, date: l.date }));
       const lastRound = [...(Array.isArray(p.dailyRounds) ? p.dailyRounds : [])]

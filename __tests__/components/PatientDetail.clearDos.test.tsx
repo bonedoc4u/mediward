@@ -13,7 +13,7 @@ const state = vi.hoisted(() => ({ patients: [] as unknown[], updatePatient: vi.f
 vi.mock('../../contexts/AppContext', () => ({
   useApp: () => ({
     navParams: { id: 'TEST-01' }, navigateTo: vi.fn(), patients: state.patients,
-    updatePatient: state.updatePatient, addSurgery: vi.fn(), deletePatient: vi.fn(),
+    loadPatientLabs: vi.fn(), updatePatient: state.updatePatient, addSurgery: vi.fn(), deletePatient: vi.fn(),
     user: { id: 'u-1', name: 'Test Resident', email: 'r@test', role: 'resident', hospitalId: 'h-1', sessionExpiry: Date.now() + 1e6 },
   }),
   useConfig: () => config,

@@ -224,7 +224,7 @@ const App: React.FC = () => {
   const openAssistant = useCallback(() => { setAssistantUsed(true); setAssistantOpen(true); }, []);
   const {
     patients, isLoadingPatients, updatePatient, addPatient, deletePatient,
-    addLabResult, addInvestigation, deleteInvestigation,
+    addLabResult, loadPatientLabs, addInvestigation, deleteInvestigation,
     hasMore, isLoadingMore, loadMorePatients, saveRound,
     concurrentEditConflict, resolveConcurrentEdit, realtimeStatus,
   } = usePatients();
@@ -637,7 +637,7 @@ const App: React.FC = () => {
           />
         );
       case 'labs':
-        return <LabTrends patients={patients} onAddResult={can(user, 'labs:write') ? addLabResult : undefined} initialPatientId={navParams.id || ''} />;
+        return <LabTrends patients={patients} onAddResult={can(user, 'labs:write') ? addLabResult : undefined} onLoadLabs={loadPatientLabs} initialPatientId={navParams.id || ''} />;
       case 'rounds':
         return <DailyRounds patients={patients} onUpdatePatient={updatePatient} onSaveRound={saveRound} />;
       case 'team':
@@ -671,8 +671,8 @@ const App: React.FC = () => {
             onViewPatient={(ipNo: string) => { setLastViewedPatient(ipNo); navigateTo(view, { id: ipNo }); }}
             highlightIpNo={highlightIpNo}
             onStartRounds={() => navigateTo('round-mode')}
-            onAddLab={can(user, 'labs:write') ? async (ipNo, type, value, date) => {
-              addLabResult(ipNo, { id: crypto.randomUUID(), date, type, value });
+            onAddLab={can(user, 'labs:write') ? async (ipNo, type, value, date, sampleTime) => {
+              addLabResult(ipNo, { id: crypto.randomUUID(), date, type, value, sampleTime });
             } : undefined}
             onAssignDate={can(user, 'patient:edit') ? (ipNo, plannedDos) => {
               const patient = patients.find(p => p.ipNo === ipNo);

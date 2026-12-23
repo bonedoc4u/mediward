@@ -6,6 +6,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { LAB_COLUMNS, rowToLab, type LabRowRead } from './labsService';
 import type { PatientChange } from '../utils/permissions';
 import {
   Patient, DailyRound, Investigation, LabResult, ToDoItem,
@@ -40,13 +41,6 @@ interface VitalRowRead {
 }
 
 // ─── Joined row shapes from normalized tables ───
-interface LabRowRead {
-  id: string;
-  date: string;
-  type: string;
-  value: number | string; // Postgres NUMERIC comes back as string via REST
-}
-
 interface ImagingRowRead {
   id: string;
   date: string;
@@ -134,12 +128,7 @@ function migratePreOpChecklist(raw: unknown): PacChecklistItem[] | undefined {
 function rowToPatient(row: PatientRow): Patient {
   // Map normalized labs rows → LabResult[]
   const labResults: LabResult[] = Array.isArray(row.labs)
-    ? row.labs.map(l => ({
-        id:    l.id,
-        date:  l.date,
-        type:  l.type as LabResult['type'],
-        value: Number(l.value),
-      }))
+    ? row.labs.map(rowToLab)
     : [];
 
   // Map normalized imaging rows → Investigation[]
@@ -349,7 +338,7 @@ export const PATIENT_SELECT = [
   'pac_status', 'patient_status', 'todos', 'pac_checklist', 'pac_flow', 'pre_op_checklist',
   'management',
   'discharge_summary', 'dama_summary', 'death_summary', 'created_at', 'updated_at', 'version', 'consent_given_at', 'consent_version',
-  'labs(id, date, type, value)',
+  `labs(${LAB_COLUMNS})`,
   'imaging(id, date, type, findings, image_url, phase)',
   'rounds(date, note, todos, round_note, round_note_by_name, round_note_at)',
   'patient_vitals(id, timestamp, recorded_by, bp_systolic, bp_diastolic, heart_rate, temperature, spo2, respiratory_rate, weight, pain_score, news2_score, notes)',

@@ -60,6 +60,7 @@ import HandoverSummary from './HandoverSummary';
 import AddPatientFab from '../src/features/ward/AddPatientFab';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import { formatDayMonth, todayYmd } from '../utils/dates';
+import { checkLabEntry, nowHm } from '../src/features/labs/labEntry';
 
 // ─── Virtual list item types ───
 type FlatItem =
@@ -73,7 +74,7 @@ interface Props {
   onEditPatient?: (patient: Patient) => void;
   onViewPatient?: (ipNo: string) => void;
   onStartRounds?: () => void;
-  onAddLab?: (ipNo: string, type: string, value: number, date: string) => Promise<void>;
+  onAddLab?: (ipNo: string, type: string, value: number, date: string, sampleTime?: string) => Promise<void>;
   onAssignDate?: (ipNo: string, plannedDos: string) => void;
   onClearDate?: (ipNo: string) => void;
   hasMore?: boolean;
@@ -262,13 +263,15 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
   const [quickLabIp, setQuickLabIp] = useState<string | null>(null);
   const [quickLabType, setQuickLabType] = useState('');
   const [quickLabValue, setQuickLabValue] = useState('');
+  const [quickLabTime, setQuickLabTime] = useState('');
   const [quickLabSaving, setQuickLabSaving] = useState(false);
+  const quickLabCheck = checkLabEntry({ value: quickLabValue, date: today, time: quickLabTime });
 
   const handleQuickLab = async () => {
-    if (!quickLabIp || !quickLabType || !quickLabValue || !onAddLab) return;
+    if (!quickLabIp || !quickLabType || !quickLabCheck.ok || !onAddLab) return;
     setQuickLabSaving(true);
     try {
-      await onAddLab(quickLabIp, quickLabType, parseFloat(quickLabValue), today);
+      await onAddLab(quickLabIp, quickLabType, quickLabCheck.value, today, quickLabCheck.sampleTime);
       setQuickLabIp(null);
       setQuickLabType('');
       setQuickLabValue('');
@@ -659,7 +662,7 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
                     today={today}
                     highlighted={highlightIpNo === item.patient.ipNo}
                     onOpen={onViewPatient ? () => onViewPatient(item.patient.ipNo) : undefined}
-                    onAddLab={onAddLab ? () => { setQuickLabIp(item.patient.ipNo); setQuickLabType(''); setQuickLabValue(''); } : undefined}
+                    onAddLab={onAddLab ? () => { setQuickLabIp(item.patient.ipNo); setQuickLabType(''); setQuickLabValue(''); setQuickLabTime(nowHm()); } : undefined}
                     /* Planned date row — pending view only */
                     footer={viewMode === 'pending' ? (
 
@@ -769,12 +772,24 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
             />
             <button
               onClick={handleQuickLab}
-              disabled={!quickLabType || !quickLabValue || quickLabSaving}
+              disabled={!quickLabType || !quickLabCheck.ok || quickLabSaving}
               className="px-3 min-h-[44px] bg-accent hover:bg-accent-pressed text-white text-sm font-semibold rounded-lg disabled:opacity-50 transition-colors"
             >
               {quickLabSaving ? '…' : 'Save'}
             </button>
           </div>
+          <label className="mt-2 flex items-center gap-2 text-xs text-ink-muted">
+            Sample time today
+            <input
+              type="time"
+              value={quickLabTime}
+              onChange={e => setQuickLabTime(e.target.value)}
+              className="min-h-[44px] p-2 border border-line rounded text-sm font-mono text-ink bg-surface-card focus:ring-2 focus:ring-accent outline-none"
+            />
+          </label>
+          {quickLabValue !== '' && !quickLabCheck.ok && (
+            <p role="alert" className="mt-1 text-xs font-medium text-vital-critical-fg">{quickLabCheck.message}</p>
+          )}
         </div>
       )}
     </div>

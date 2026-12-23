@@ -222,20 +222,17 @@ function _enqueueFor(owner: QueueOwner | null, type: QueuedOpType, payload: unkn
     }
   }
 
-  // Deduplication: for insert_lab, replace existing queued op for same (patientId, type, date)
-  if (type === 'insert_lab' && payload && typeof payload === 'object') {
-    const { patientId, result } = payload as { patientId?: string; result?: { type?: string; date?: string } };
-    if (patientId && result?.type && result?.date) {
-      const idx = queue.findIndex(op => {
-        if (op.type !== 'insert_lab' || op.userId !== ownerId) return false;
-        const p = op.payload as { patientId?: string; result?: { type?: string; date?: string } };
-        return p?.patientId === patientId && p?.result?.type === result.type && p?.result?.date === result.date;
-      });
-      if (idx !== -1) {
-        queue[idx] = { ...queue[idx], payload, attempts: 0, nextRetryAt: undefined };
-        _persist(queue);
-        return;
-      }
+  // Deduplication: for insert_lab, only the very same entry (same id). Two
+  // results of one test on one day are two results: matching on test and day
+  // here made a second Hb overwrite the first (audit F8).
+  if (type === 'insert_lab') {
+    const idOf = (p: unknown) => (p as { result?: { id?: string } } | undefined)?.result?.id;
+    const id = idOf(payload);
+    const idx = id ? queue.findIndex(op => op.type === 'insert_lab' && op.userId === ownerId && idOf(op.payload) === id) : -1;
+    if (idx !== -1) {
+      queue[idx] = { ...queue[idx], payload, attempts: 0, nextRetryAt: undefined };
+      _persist(queue);
+      return;
     }
   }
 
@@ -279,6 +276,24 @@ export function dequeue(id: string): void {
   _persist(_cache.filter(op => op.id !== id));
 }
 
+/** What a change is about, in words a doctor can act on: the patient, or "patient: Hb 4 on 2026-12-23". */
+export function describeOp(op: Pick<QueuedOp, 'type' | 'payload'>): string | undefined {
+  if (op.type === 'upsert_patient') {
+    const p = op.payload as Record<string, unknown> | undefined;
+    return (p?.name as string) ?? (p?.ipNo as string);
+  }
+  if (op.type === 'insert_lab') {
+    const p = op.payload as {
+      patientId?: string; patientName?: string;
+      result?: { type?: string; value?: number; date?: string; sampleTime?: string };
+    } | undefined;
+    if (!p?.result?.type) return undefined;
+    const { type, value, date, sampleTime } = p.result;
+    return `${p.patientName ?? `IP ${p.patientId}`}: ${type} ${value} on ${[date, sampleTime].filter(Boolean).join(' ')}`;
+  }
+  return undefined;
+}
+
 export function incrementAttempts(id: string, error?: unknown): { dropped: boolean; opType?: QueuedOpType; label?: string } {
   const q = [..._cache];
   const op = q.find(o => o.id === id);
@@ -287,11 +302,7 @@ export function incrementAttempts(id: string, error?: unknown): { dropped: boole
   const newAttempts = op.attempts + 1;
 
   if (newAttempts > MAX_ATTEMPTS) {
-    let label: string | undefined;
-    if (op.type === 'upsert_patient') {
-      const p = op.payload as Record<string, unknown> | undefined;
-      label = (p?.name as string) ?? (p?.ipNo as string);
-    }
+    const label = describeOp(op);
     // Move to dead-letter queue instead of silently dropping
     const errMsg = error instanceof Error ? error.message : (error ? String(error) : '');
     const reason = errMsg ? `max_attempts_exceeded: ${errMsg}` : `max_attempts_exceeded (${MAX_ATTEMPTS})`;
@@ -316,11 +327,7 @@ export function incrementAttempts(id: string, error?: unknown): { dropped: boole
 export function moveToDeadLetter(id: string, reason: string): { opType: QueuedOpType; label?: string } | null {
   const op = _cache.find(o => o.id === id);
   if (!op) return null;
-  let label: string | undefined;
-  if (op.type === 'upsert_patient') {
-    const p = op.payload as Record<string, unknown> | undefined;
-    label = (p?.name as string) ?? (p?.ipNo as string);
-  }
+  const label = describeOp(op);
   _persistDlq([..._dlq, { ...op, failedAt: new Date().toISOString(), reason }]);
   _persist(_cache.filter(o => o.id !== id));
   return { opType: op.type, label };

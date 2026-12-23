@@ -23,7 +23,7 @@ const state: { patients: Patient[] } = { patients: [] };
 vi.doMock('../contexts/AppContext', () => ({
   useApp: () => ({
     navParams: { id: 'TEST-01' }, navigateTo: vi.fn(), patients: state.patients,
-    updatePatient: vi.fn(), addSurgery: vi.fn(), deletePatient: vi.fn(), user,
+    loadPatientLabs: vi.fn(), updatePatient: vi.fn(), addSurgery: vi.fn(), deletePatient: vi.fn(), user,
   }),
   useConfig: () => config,
   usePatients: () => ({ forceReconnect: vi.fn() }),

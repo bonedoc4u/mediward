@@ -14,6 +14,8 @@ import {
 import ConfirmDialog from './ConfirmDialog';
 import AllergyLine from '../src/features/rounds/AllergyLine';
 import TrendArrow from '../src/features/labs/TrendArrow';
+import LabsStatusNote from '../src/features/labs/LabsStatusNote';
+import { labWhen } from '../src/features/labs/labOrder';
 import RoundNotesTimeline from '../src/features/patient/RoundNotesTimeline';
 import OrdersCard from '../src/features/patient/OrdersCard';
 import { startRoundAt } from '../utils/roundPosition';
@@ -80,7 +82,7 @@ interface PatientDetailProps {
 }
 
 const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inSheet, onPrevPatient, onNextPatient }) => {
-  const { navParams, navigateTo, patients, updatePatient, addSurgery, deletePatient, user } = useApp();
+  const { navParams, navigateTo, patients, loadPatientLabs, updatePatient, addSurgery, deletePatient, user } = useApp();
   const effectiveId = patientId ?? navParams.id;
   // In a sheet we close it; on the full route we navigate back to the dashboard.
   const dismiss = onClose ?? (() => navigateTo('dashboard'));
@@ -112,6 +114,12 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
   const canRound     = can(user, 'rounds:write');
 
   const patient = useMemo(() => patients.find(p => p.ipNo === effectiveId), [patients, effectiveId]);
+
+  // The list only brings labs for admitted patients, and a colleague may have
+  // added one since: ask again each time a patient is opened.
+  useEffect(() => {
+    if (patient) void loadPatientLabs(patient.ipNo);
+  }, [patient?.ipNo, loadPatientLabs]);
 
   // Inline-editable fields — save on blur
   const [editDiagnosis, setEditDiagnosis] = useState('');
@@ -651,12 +659,13 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
       {activeTab === 'overview' && (
         <>
           {/* Lab Summary */}
-          {activeLabTypes.length > 0 && (
+          {(activeLabTypes.length > 0 || (patient.labsStatus ?? 'ready') !== 'ready') && (
             <div className="bg-surface-card rounded-2xl shadow-sm border border-line p-4 mt-3">
               <h3 className="font-bold text-ink flex items-center gap-2 mb-3 text-sm">
                 <Activity className="w-4 h-4 text-accent-fg" /> Lab Summary
               </h3>
-              <div className="grid grid-cols-2 gap-2">
+              <LabsStatusNote patient={patient} onRetry={() => loadPatientLabs(patient.ipNo)} />
+              <div className="grid grid-cols-2 gap-2 mt-2 empty:hidden">
                 {activeLabTypes.map(lt => {
                   const data  = getLabTrend(patient.labResults, lt.name);
                   const isHigh = lt.alertHigh !== null && data.latest !== undefined && data.latest > lt.alertHigh;
@@ -670,7 +679,7 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
                         <>
                           <span className={`text-xl font-bold font-mono ${isHigh ? 'text-vital-critical-fg' : 'text-ink'}`}>{data.latest}</span>
                           <span className="text-xs text-ink-faint ml-1">{lt.unit}</span>
-                          {data.latestDate && <p className="text-xs text-ink-faint mt-0.5">{data.latestDate}</p>}
+                          {data.latestDate && <p className="text-xs text-ink-faint mt-0.5">{labWhen({ date: data.latestDate, sampleTime: data.latestTime })}</p>}
                         </>
                       ) : (
                         <span className="text-sm text-ink-faint">No data</span>

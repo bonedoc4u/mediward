@@ -38,10 +38,11 @@ import {
   describePatientChange,
 } from '../services/patientService';
 import { insertLab } from '../services/labsService';
+import { usePatientLabs } from '../src/features/labs/usePatientLabs';
 import { insertImaging, deleteImaging } from '../services/imagingService';
 import { saveRoundChecked, roundToRow, type RoundNoteStamp } from '../services/roundsService';
 import { insertVital } from '../services/vitalsService';
-import { enqueue, getRetryableQueue, getQueue, getDeadLetterQueue, removeFromDeadLetterQueue, setQueueOwner, type QueuedOp } from '../services/syncQueue';
+import { enqueue, getRetryableQueue, getQueue, getDeadLetterQueue, describeOp, setQueueOwner, type QueuedOp } from '../services/syncQueue';
 import { drainQueue, replaySimpleOp, isSimpleOp, isAuthError, isRoleRefusal } from '../services/syncReplay';
 import { can, canChangePatient, isOrdersOnlyChange, ORDER_COLUMNS, PERMISSION_DENIED_MESSAGE } from '../utils/permissions';
 import { queuePatientSave, readQueuedPatientSave } from '../services/patientSaveQueue';
@@ -107,6 +108,9 @@ interface PatientContextType {
    *  or that save will be misreported as a conflict with another user. */
   renamePatientIpNo: (oldIpNo: string, newIpNo: string) => Promise<number | undefined>;
   addLabResult: (patientId: string, result: LabResult) => void;
+  /** Fetch one patient's lab results now (opening a patient, or "Try again").
+   *  Never rejects: the outcome shows in the patient's `labsStatus`. */
+  loadPatientLabs: (ipNo: string) => Promise<void>;
   addInvestigation: (patientId: string, inv: Investigation) => void;
   deleteInvestigation: (patientId: string, invId: string) => void;
   getPatient: (ipNo: string) => Patient | undefined;
@@ -217,6 +221,13 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Effective hospitalId for cache scoping: superadmin viewing another hospital uses their target.
   const effectiveHospitalId = viewingHospitalId ?? user?.hospitalId ?? '';
+
+  // Lab results live beside the list, not in it (see usePatientLabs).
+  // `patientsWithLabs` is what every screen gets.
+  const {
+    patientsWithLabs, load: loadPatientLabs, reload: reloadLabs,
+    add: addShownLab, saved: labSaved, queued: labQueued,
+  } = usePatientLabs(patients, user?.id, effectiveHospitalId);
 
   // Alerts already on this device's screen belong to one hospital. On a
   // hospital switch, close the other hospitals' alerts; on sign-out (or any
@@ -381,12 +392,10 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const queue = getRetryableQueue();
 
       // Show DLQ alert once per session, regardless of whether there are pending ops.
-      // First, silently remove any duplicate-key entries — they are false alarms.
-      // A duplicate-key means the insert already succeeded server-side; the patient IS saved.
-      getDeadLetterQueue()
-        .filter(d => d.reason?.includes('duplicate key') || d.reason?.includes('unique constraint'))
-        .forEach(d => removeFromDeadLetterQueue(d.id));
-
+      // Nothing is removed from it here. "Duplicate" entries used to be deleted
+      // unread as false alarms, and a refused lab result went with them (audit
+      // F8). A new patient that had already landed never gets this far:
+      // executeOp below counts it as saved.
       const dlq = getDeadLetterQueue();
       if (dlq.length > 0 && !dlqAlertedRef.current) {
         dlqAlertedRef.current = true;
@@ -409,10 +418,15 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
                 .replace(/^patient_gone:\s*/i, '')
                 .replace(/CONCURRENT_EDIT:\S+/g, 'record modified on another device')
                 .replace(/\[object Object\]/g, 'server error')
+                .replace(/^.*(duplicate key|unique constraint).*$/i, 'the server already has a matching entry')
                 .slice(0, 80);
           const detail = friendlyReason ? ` — ${friendlyReason}` : '';
+          // Name only the signed-in user's own changes: on a shared phone the
+          // list also holds other people's.
+          const mine = dlq.filter(d => d.userId === userRef.current?.id).map(describeOp).filter(Boolean);
+          const names = mine.length ? ` (${mine.slice(0, 3).join('; ')}${mine.length > 3 ? '; …' : ''})` : '';
           toast.error(
-            `⚠️ ${dlq.length} offline change${dlq.length > 1 ? 's' : ''} could not be saved${detail}. Go to Settings → Advanced to review.`,
+            `⚠️ ${dlq.length} offline change${dlq.length > 1 ? 's' : ''} could not be saved${names}${detail}. Go to Settings → Advanced to review.`,
           );
         }
       }
@@ -470,6 +484,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
         } else if (op.type === 'insert_lab') {
           const { patientId, hospitalId: labHid, result } = op.payload as { patientId: string; hospitalId?: string; result: LabResult };
           await insertLab(patientId, result, labHid);
+          labSaved(patientId, result);
         } else if (op.type === 'insert_imaging') {
           const { patientId, hospitalId: imgHid, inv } = op.payload as { patientId: string; hospitalId?: string; inv: Investigation };
           // Patch hospitalId in case the op was queued before hospitalId was populated
@@ -500,13 +515,18 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       for (const { opType, label, reason } of result.dropped) {
         const what = opType === 'upsert_patient'
           ? `Patient record${label ? ` for ${label}` : ''}`
-          : 'An offline change';
+          : opType === 'insert_lab' && label
+            ? `Lab result (${label})`
+            : 'An offline change';
         toast.error(reason === 'role'
           ? `${what} was not saved: ${PERMISSION_DENIED_MESSAGE} It is kept under Settings → Advanced.`
           : reason === 'gone'
             ? `${what} was not saved: the patient is no longer in MediWard (removed). It is kept under Settings → Advanced.`
             : `${what} could not be saved after repeated attempts. Please re-enter the data.`);
       }
+
+      // A result the server refused is no longer on its way: show what is stored.
+      if (result.dropped.some(d => d.opType === 'insert_lab')) reloadLabs(patientsRef.current);
 
       // Use getQueue() (all ops) not getRetryableQueue() (only due ops) so backoff ops are counted
       const remaining = getQueue().length;
@@ -530,6 +550,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
             if (generation !== patientsFetchGenerationRef.current) return;
             const enriched = enrichPatientData(data);
             setPatients(enriched);
+            reloadLabs(enriched);
             saveActiveCache(data, hospitalIdRef.current ?? '');
             setIsStale(false);
             lastListLoadRef.current = Date.now();
@@ -601,6 +622,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
             if (generation !== patientsFetchGenerationRef.current) return; // superseded
             const enriched = enrichPatientData(data);
             setPatients(enriched);
+            reloadLabs(enriched);
             saveActiveCache(data, hospitalIdRef.current ?? '');
             setIsStale(false);
             lastListLoadRef.current = Date.now();
@@ -790,6 +812,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (generation !== patientsFetchGenerationRef.current) return; // superseded
       const enriched = enrichPatientData(data);
       setPatients(enriched);
+      reloadLabs(enriched);
       saveAllCache(data, effectiveHospitalId);
       setIsStale(false);
       setCacheTimestamp(null);
@@ -817,7 +840,9 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ? await fetchAllPatients(loadedAllUnitRef.current)
         : await fetchActivePatients(effectiveUnitRef.current, hospitalIdRef.current);
       if (generation !== patientsFetchGenerationRef.current) return; // superseded
-      setPatients(enrichPatientData(data));
+      const enriched = enrichPatientData(data);
+      setPatients(enriched);
+      reloadLabs(enriched);
       if (all) {
         saveAllCache(data, effectiveHospitalIdRef.current);
       } else {
@@ -1095,17 +1120,17 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const addLabResult = useCallback((patientId: string, result: LabResult) => {
     if (!can(userRef.current, 'labs:write')) { refuse(); return; }
-    setPatients(prev => {
-      const next = prev.map(p =>
-        p.ipNo !== patientId ? p : { ...p, labResults: [...p.labResults, result] },
-      );
-      saveActiveCache(next, effectiveHospitalId);
-      return next;
-    });
-    insertLab(patientId, result, user?.hospitalId).catch(err => {
-      console.error('[Patients] addLabResult sync failed:', err);
-      enqueue('insert_lab', { patientId, hospitalId: user?.hospitalId, result });
-    });
+    addShownLab(patientId, result);
+    insertLab(patientId, result, user?.hospitalId)
+      .then(() => labSaved(patientId, result))
+      .catch(err => {
+        console.error('[Patients] addLabResult sync failed:', err);
+        // The name goes with it so that a later refusal can say whose result it was.
+        const patientName = patientsRef.current.find(p => p.ipNo === patientId)?.name;
+        enqueue('insert_lab', { patientId, patientName, hospitalId: user?.hospitalId, result });
+        labQueued(result.id);
+        toast.warning('Lab result kept on this phone — it will be sent when the connection returns.');
+      });
     if (user) {
       logAuditEvent(user.id, user.name, 'CREATE', 'lab_result', patientId,
         `Added ${result.type}: ${result.value} on ${result.date}`);
@@ -1247,8 +1272,8 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [user]);
 
   const getPatient = useCallback((ipNo: string) =>
-    patients.find(p => p.ipNo === ipNo),
-  [patients]);
+    patientsWithLabs.find(p => p.ipNo === ipNo),
+  [patientsWithLabs]);
 
   // Emergency (break-glass) lookup — see PatientContextType's doc comment.
   const fetchEmergencyPatient = useCallback(async (ipNo: string, reason: string): Promise<Patient | null> => {
@@ -1312,7 +1337,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [concurrentEditConflict, user?.hospitalId]);
 
   const value = useMemo<PatientContextType>(() => ({
-    patients,
+    patients: patientsWithLabs,
     isLoadingPatients,
     isStale,
     cacheTimestamp,
@@ -1327,6 +1352,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     deletePatient,
     renamePatientIpNo,
     addLabResult,
+    loadPatientLabs,
     addInvestigation,
     deleteInvestigation,
     getPatient,
@@ -1339,10 +1365,10 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     forceReconnect,
     sessionExpired,
   }), [
-    patients, isLoadingPatients, isStale, cacheTimestamp,
+    patientsWithLabs, isLoadingPatients, isStale, cacheTimestamp,
     hasMore, isLoadingMore, loadMorePatients,
     hasLoadedAll, loadAllPatients, updatePatient, addSurgery, addPatient, deletePatient,
-    renamePatientIpNo, addLabResult, addInvestigation, deleteInvestigation, getPatient,
+    renamePatientIpNo, addLabResult, loadPatientLabs, addInvestigation, deleteInvestigation, getPatient,
     fetchEmergencyPatient, saveRound, addVitalSign, concurrentEditConflict, resolveConcurrentEdit,
     realtimeStatus, forceReconnect, sessionExpired,
   ]);

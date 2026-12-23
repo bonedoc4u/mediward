@@ -4,7 +4,7 @@ import { SpecialtyFieldGroup, SpecialtyField } from '../../types';
 import { DpdpErasurePanel, DpdpPortabilityPanel } from './DataProtectionPanels';
 import { SPECIALTY_DISPLAY_NAMES } from '../../services/specialtyTemplates';
 import { createIncident, updateIncidentStatus, deleteIncident, fetchIncidents, StatusIncident, IncidentSeverity, IncidentStatus } from '../../services/statusService';
-import { getDeadLetterQueue, clearDeadLetterQueue, retryDeadLetterOp, clearMainQueue, getMainQueueSize, DeadLetterOp } from '../../services/syncQueue';
+import { describeOp, getDeadLetterQueue, clearDeadLetterQueue, retryDeadLetterOp, clearMainQueue, getMainQueueSize, DeadLetterOp } from '../../services/syncQueue';
 import {
   Link2, Server, Globe, Radio, ShieldAlert, LayoutTemplate,
   Plus, Pencil, Trash2, Save, X, ChevronDown, ChevronUp, RotateCcw,
@@ -530,9 +530,7 @@ const AdvancedSettings: React.FC = () => {
                 </div>
                 <div className="space-y-2 max-h-72 overflow-y-auto">
                   {dlqEntries.map(op => {
-                    const label = op.type === 'upsert_patient'
-                      ? ((op.payload as Record<string, unknown>)?.name as string ?? (op.payload as Record<string, unknown>)?.ipNo as string ?? op.id)
-                      : `${op.type} · ${op.id.slice(0, 8)}`;
+                    const label = describeOp(op) ?? `${op.type} · ${op.id.slice(0, 8)}`;
                     return (
                       <div key={op.id} className="flex items-start justify-between gap-3 p-3 bg-red-50 border border-red-100 rounded-lg text-xs">
                         <div className="min-w-0">
