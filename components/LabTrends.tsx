@@ -5,8 +5,9 @@ import {
   AreaChart, Area, XAxis, YAxis, Tooltip,
   ReferenceLine, ResponsiveContainer,
 } from 'recharts';
-import { Activity, Plus, TrendingDown, TrendingUp, Minus, Search, ChevronDown } from 'lucide-react';
+import { Activity, Plus, Search, ChevronDown } from 'lucide-react';
 import { todayYmd } from '../utils/dates';
+import TrendArrow, { type Trend } from '../src/features/labs/TrendArrow';
 
 interface Props {
   patients: Patient[];
@@ -132,23 +133,18 @@ const LabChartCard: React.FC<{
   const latest = entries[entries.length - 1];
   const prev   = entries[entries.length - 2];
 
-  const isHigh   = !!latest && param.alertHigh !== null && latest.value > param.alertHigh;
-  const isNormal = !!latest && !isHigh;
+  // Only an upper limit is known, so a result can be called high but never
+  // normal: a haemoglobin of 4 is not above any limit.
+  const isHigh = !!latest && param.alertHigh !== null && latest.value > param.alertHigh;
 
-  const trendDir = prev && latest
-    ? latest.value < prev.value ? 'down'
+  const trend: Trend = !prev || !latest ? 'none'
+    : latest.value < prev.value ? 'down'
     : latest.value > prev.value ? 'up'
-    : 'flat'
-    : null;
+    : 'equal';
 
-  const strokeColor = isHigh ? 'var(--color-vital-critical)' : 'var(--color-vital-normal)';
+  const strokeColor = isHigh ? 'var(--color-vital-critical)' : 'var(--color-ink-muted)';
   const borderClass = isHigh ? 'border-vital-critical-border' : 'border-line';
   const valueClass  = isHigh ? 'text-vital-critical-fg' : 'text-ink';
-
-  const TrendIcon = trendDir === 'down' ? TrendingDown : trendDir === 'up' ? TrendingUp : Minus;
-  // down = improving toward/within normal range, up = worsening — reuse the vital-* semantics
-  // rather than brand teal, so trend color means the same thing everywhere in the app.
-  const trendColor = trendDir === 'down' ? 'text-vital-normal' : trendDir === 'up' ? 'text-vital-critical' : 'text-ink-faint';
 
   const fmtDate = (d: string) =>
     new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
@@ -162,7 +158,6 @@ const LabChartCard: React.FC<{
         </span>
         <div className="flex items-center gap-1">
           {isHigh   && <span className="text-[9px] font-bold bg-vital-critical-surface text-vital-critical-fg border border-vital-critical-border px-1.5 py-0.5 rounded-full">HIGH</span>}
-          {isNormal && <span className="text-[9px] font-bold bg-vital-normal-surface text-vital-normal-fg border border-vital-normal-border px-1.5 py-0.5 rounded-full">NL</span>}
           {!latest  && <span className="text-[9px] font-bold bg-surface-sunken text-ink-faint px-1.5 py-0.5 rounded-full">No data</span>}
         </div>
       </div>
@@ -173,11 +168,7 @@ const LabChartCard: React.FC<{
           {latest ? latest.value : '—'}
         </span>
         <span className="text-[10px] text-ink-faint">{param.unit}</span>
-        {trendDir && (
-          <span className={`ml-1 ${trendColor}`}>
-            <TrendIcon className="w-3.5 h-3.5 inline" />
-          </span>
-        )}
+        <span className="ml-1"><TrendArrow trend={trend} /></span>
       </div>
 
       {/* Chart */}
@@ -229,14 +220,16 @@ const LabChartCard: React.FC<{
       </div>
 
       {/* Footer */}
-      <div className="flex items-center justify-between mt-1">
-        <span className="text-[9px] text-ink-faint font-mono">
-          {param.alertHigh !== null ? `Alert: >${param.alertHigh} ${param.unit}` : 'No alert threshold'}
+      <div className="flex items-end justify-between gap-2 mt-1">
+        <span className="text-[10px] leading-snug text-ink-muted">
+          {param.alertHigh !== null
+            ? `High above ${param.alertHigh} ${param.unit}. Low values not checked.`
+            : 'No limits set. Results are not checked.'}
         </span>
         {onAddEntry && (
           <button
             onClick={() => onAddEntry(param.id)}
-            className="flex items-center gap-1 text-[10px] font-semibold text-accent-fg
+            className="shrink-0 flex items-center gap-1 text-[10px] font-semibold text-accent-fg
                        hover:text-accent-pressed transition-colors"
           >
             <Plus className="w-3 h-3" /> Add entry
