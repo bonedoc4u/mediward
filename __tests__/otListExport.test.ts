@@ -53,7 +53,7 @@ beforeEach(() => {
 
 describe('exportOTListToExcel', () => {
   it('writes a workbook named after the tab and date', () => {
-    exportOTListToExcel([makeEntry()], 'Major', meta);
+    exportOTListToExcel([makeEntry()], [], 'Major', meta);
     expect(writeFileMock).toHaveBeenCalledTimes(1);
     expect(writeFileMock.mock.calls[0][1]).toBe('Major_OT_List_2026-08-06.xlsx');
   });
@@ -61,7 +61,7 @@ describe('exportOTListToExcel', () => {
 
 describe('exportOTListToPDF', () => {
   it('saves a PDF named after the tab and date', () => {
-    exportOTListToPDF([makeEntry()], 'Major', meta);
+    exportOTListToPDF([makeEntry()], [], 'Major', meta);
     expect(autoTableMock).toHaveBeenCalledTimes(1);
     expect(saveMock).toHaveBeenCalledTimes(1);
     expect(saveMock).toHaveBeenCalledWith('Major_OT_List_2026-08-06.pdf');

@@ -675,11 +675,11 @@ const OTListManagement: React.FC<OTListManagementProps> = ({ patients }) => {
   };
 
   const handleExportExcel = () => {
-    exportOTListToExcel(otList, activeTab, { hospitalName, department, selectedDate, surgeon, surgeonUnit, otTime });
+    exportOTListToExcel(otList, patients, activeTab, { hospitalName, department, selectedDate, surgeon, surgeonUnit, otTime });
   };
 
   const handleExportPDF = () => {
-    exportOTListToPDF(otList, activeTab, { hospitalName, department, selectedDate, surgeon, surgeonUnit, otTime });
+    exportOTListToPDF(otList, patients, activeTab, { hospitalName, department, selectedDate, surgeon, surgeonUnit, otTime });
   };
 
   const handleUpdateEntry = (id: string, field: keyof OTPatient, value: string) => {
@@ -952,6 +952,7 @@ const OTListManagement: React.FC<OTListManagementProps> = ({ patients }) => {
             {/* No blockTaps here: the table scrolls sideways and must stay readable. */}
             <WriteArea permission="otlist:write" quiet>
               <OTListTable
+                patients={patients}
                 activeTab={activeTab}
                 groupedItems={groupedItems}
                 onUpdateEntry={handleUpdateEntry}
