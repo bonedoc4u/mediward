@@ -28,6 +28,7 @@ function debounce<T extends (...args: Parameters<T>) => void>(fn: T, ms: number)
 import { Patient, LabResult, Investigation, DailyRound, VitalSigns } from '../types';
 import { enrichPatientData, buildSurgeryUpdate } from '../utils/calculations';
 import { resolveEffectiveUnit } from '../utils/effectiveUnit';
+import { mergePatientLists, patientsInScope, scopeKey, PatientListScope } from '../utils/patientListScope';
 import { applyPatientInsert, applyPatientUpdate, removePatientsFromList } from '../utils/patientRealtime';
 import { sanitizeInput } from '../utils/sanitize';
 import { logAuditEvent } from '../services/auditLog';
@@ -76,6 +77,8 @@ export interface ConcurrentEditConflict {
   remotePatient: Patient;
 }
 
+export type FullListStatus = 'loading' | 'ready' | 'failed';
+
 interface PatientContextType {
   patients: Patient[];
   isLoadingPatients: boolean;
@@ -89,7 +92,11 @@ interface PatientContextType {
   isLoadingMore: boolean;
   /** Fetch the next page of active patients and append to the current list. */
   loadMorePatients: () => Promise<void>;
-  hasLoadedAll: boolean;
+  /** The full list (every admitted and discharged patient of this scope).
+   *  Until 'ready', the list on screen may be missing patients. */
+  fullListStatus: FullListStatus;
+  /** Ask for the full list, now and after every reload of this scope. Never
+   *  rejects: the outcome shows in `fullListStatus`. Call again to retry. */
   loadAllPatients: () => Promise<void>;
   /** `quiet` skips the "<name> updated" toast (Round Mode ticks orders many times per patient). Failures are always shown. */
   updatePatient: (patient: Patient, opts?: { quiet?: boolean }) => void;
@@ -149,6 +156,8 @@ interface PatientContextType {
   sessionExpired: boolean;
 }
 
+interface FullList { scope: string; status: FullListStatus }
+
 const PatientContext = createContext<PatientContextType | null>(null);
 
 export function usePatients(): PatientContextType {
@@ -207,7 +216,14 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Track if any operation failed due to session expiry (Bug #10)
   const [sessionExpired, setSessionExpired] = useState(false);
 
-  const [hasLoadedAll, setHasLoadedAll] = useState(false);
+  // Which scope (user + hospital + unit) the full list was asked for, and how
+  // that went. A status for another scope never counts for the current one.
+  const [fullList, setFullListState] = useState<FullList | null>(null);
+  const fullListRef = useRef<FullList | null>(null);
+  const setFullList = useCallback((next: FullList | null) => {
+    fullListRef.current = next;
+    setFullListState(next);
+  }, []);
 
   // ─── Concurrent edit conflict state ───
   const [concurrentEditConflict, setConcurrentEditConflict] = useState<ConcurrentEditConflict | null>(null);
@@ -240,6 +256,12 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // For admins, the unit picker result overrides user.unit (which is null for admin = all units).
   // 'all' → no filter; a specific unit string → filter to that unit.
   const effectiveUnit = resolveEffectiveUnit(user?.role, selectedUnit, user?.unit);
+
+  const userId = user?.id;
+  const listScope = useMemo<PatientListScope>(() => ({
+    userId, hospitalId: effectiveHospitalId, viewingHospitalId: viewingHospitalId ?? undefined, unit: effectiveUnit,
+  }), [userId, effectiveHospitalId, viewingHospitalId, effectiveUnit]);
+  const scope = scopeKey(listScope);
 
   // Debounced cache write — reduced to 300ms so a backgrounded/killed app loses
   // at most 300ms of realtime events rather than 2000ms.
@@ -275,8 +297,6 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // the channel effect with [] deps) can always read the latest value.
   const effectiveUnitRef = useRef<string | undefined>(effectiveUnit);
   useEffect(() => { effectiveUnitRef.current = effectiveUnit; }, [effectiveUnit]);
-  const effectiveHospitalIdRef = useRef(effectiveHospitalId);
-  useEffect(() => { effectiveHospitalIdRef.current = effectiveHospitalId; }, [effectiveHospitalId]);
 
   // When the list last came from the server, and how to reload it. Returning
   // to the app reloads a stale list (shouldRefreshOnResume): live updates do
@@ -284,33 +304,75 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // patients for hours (11 Dec 2026). refreshListRef is filled in below,
   // next to loadAllPatients.
   const lastListLoadRef = useRef<number | null>(null);
-  const refreshListRef = useRef<() => Promise<void>>(async () => {});
+  const refreshListRef = useRef<() => Promise<boolean>>(async () => false);
 
-  // Shared between the paginated background fetch and loadAllPatients:
-  // whichever fetch was issued MOST RECENTLY should win, regardless of which
-  // one finishes first. Without this, loadAllPatients()'s very first call
-  // (fired on mount, before an admin has chosen a unit in UnitPicker — see
-  // AuthContext's selectedUnit, null until then) can still be in flight when
-  // the admin picks a unit and the paginated effect below re-fetches for it;
-  // if the slow, unit-unfiltered load-all resolves after the fast, correctly
-  // scoped paginated fetch, it silently overwrites it — the admin would see
-  // every unit's patients instead of just the one they selected. Every fetch
-  // below increments this before issuing a request and checks it hasn't
-  // changed before applying the result.
+  // Every request for the list takes a number here, and its answer is used only
+  // if no newer request was made since. Without this, a slow answer for all
+  // units could replace the unit an admin has picked in the meantime.
+  // The other half of the rule: within one scope, a smaller request must not
+  // cancel a full one for good. So the full list is loaded only from
+  // fetchFullList, after the first page, and every reload checks
+  // wantedFullScopeRef.
   const patientsFetchGenerationRef = useRef(0);
+  // The scope whose first page has come back (or failed), and the scope a
+  // screen has asked the full list for.
+  const firstPageScopeRef = useRef('');
+  const wantedFullScopeRef = useRef('');
+
+  /** Add the full list saved on this phone behind what is already shown. */
+  const showSavedFullList = useCallback((): boolean => {
+    const saved = loadAllCache(listScope.hospitalId);
+    if (!saved) return false;
+    setPatients(prev => mergePatientLists(
+      patientsInScope(prev, listScope), enrichPatientData(patientsInScope(saved.patients, listScope)),
+    ));
+    setIsStale(true);
+    setCacheTimestamp(saved.cachedAt);
+    return true;
+  }, [listScope, setPatients]);
+
+  /** Load every patient of the current scope. Resolves true once shown. */
+  const fetchFullList = useCallback(async (): Promise<boolean> => {
+    const generation = ++patientsFetchGenerationRef.current;
+    // A complete list stays complete while it is refreshed.
+    const alreadyReady = fullListRef.current?.scope === scope && fullListRef.current.status === 'ready';
+    if (!alreadyReady) setFullList({ scope, status: 'loading' });
+    try {
+      const data = await fetchAllPatients(listScope.unit, listScope.viewingHospitalId);
+      if (generation !== patientsFetchGenerationRef.current) return false; // superseded
+      const enriched = enrichPatientData(data);
+      setPatients(enriched);
+      reloadLabs(enriched);
+      saveAllCache(data, listScope.hospitalId);
+      setHasMore(false); // there is nothing left to load
+      setIsStale(false);
+      setCacheTimestamp(null);
+      setFullList({ scope, status: 'ready' });
+      lastListLoadRef.current = Date.now();
+      return true;
+    } catch (err) {
+      if (generation !== patientsFetchGenerationRef.current) return false; // superseded
+      console.error('[Patients] Failed to load the full list:', err);
+      if (!alreadyReady) setFullList({ scope, status: 'failed' });
+      return false;
+    }
+  }, [listScope, scope, setFullList, setPatients, reloadLabs]);
 
   // ─── Background Fetch — paginated (cache-first then network) ───
-  // user.unit filters patients to only this unit; admins (no unit) see all.
-  // user?.id is intentionally in the dep array so the fetch re-runs after login
-  // even for admin/ICU users whose unit is undefined both before and after login.
+  // Runs once per scope: at start-up, after sign-in, and when the unit or
+  // hospital changes. The quick first page comes first; if the screen needs the
+  // full list, that follows as soon as the page is in (or has failed).
   useEffect(() => {
+    firstPageScopeRef.current = '';
+    setFullList(null);
     // Don't fetch until the user is authenticated — the pre-login Supabase query
     // runs unauthenticated (no JWT) so RLS returns nothing, wasting a round-trip
     // and hiding the spinner before real data can arrive.
-    if (!user) {
+    if (!scope) {
       setIsLoadingPatients(false);
       return;
     }
+    let left = false; // this scope is no longer the current one
 
     // If there's no cached data at all, show the skeleton while the first
     // authenticated fetch is in flight (e.g. fresh device after login).
@@ -319,19 +381,20 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     const generation = ++patientsFetchGenerationRef.current;
+    const savedShown = wantedFullScopeRef.current === scope && showSavedFullList();
 
     fetchActivePatientsPage(effectiveUnit, 0, PATIENT_PAGE_SIZE, viewingHospitalId ?? undefined)
       .then(({ patients: data, hasMore: more }) => {
-        // A newer fetch (paginated or loadAllPatients) has started since —
-        // applying this response now would overwrite it with a stale scope.
-        if (generation !== patientsFetchGenerationRef.current) return;
+        if (generation !== patientsFetchGenerationRef.current) return; // superseded
         const enriched = enrichPatientData(data);
-        setPatients(enriched);
+        setPatients(prev => savedShown ? mergePatientLists(enriched, prev) : enriched);
         setHasMore(more);
         setCurrentPage(0);
         saveActiveCache(data, effectiveHospitalId);       // update cache with fresh data
-        setIsStale(false);
-        setCacheTimestamp(null);
+        if (!savedShown) {
+          setIsStale(false);
+          setCacheTimestamp(null);
+        }
         lastListLoadRef.current = Date.now();
 
         // Alerts only if already allowed. Permission is asked only from the
@@ -345,8 +408,15 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
         // If there was no cache, patients is [] and isLoadingPatients will
         // become false showing an empty (but not broken) dashboard.
       })
-      .finally(() => setIsLoadingPatients(false));
-  }, [user?.id, user?.unit, viewingHospitalId, selectedUnit]);
+      .finally(() => {
+        if (left) return;
+        setIsLoadingPatients(false);
+        firstPageScopeRef.current = scope;
+        if (wantedFullScopeRef.current === scope && fullListRef.current?.scope !== scope) void fetchFullList();
+      });
+    return () => { left = true; };
+    // `scope` names everything the functions used here depend on.
+  }, [scope]);
 
   // ─── Offline Sync Queue — whose changes are these? (audit DATA-05) ───
   // Unsent changes belong to the doctor who made them. This effect MUST stay
@@ -535,32 +605,12 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
         // synced" next to a "was not saved" message contradicts it. (Two
         // replays can overlap at start-up; the second one saves nothing.)
         if (result.synced > 0 && result.dropped.length === 0) toast.success('All offline changes synced');
-        // effectiveUnitRef, not userRef.current?.unit: for an admin, user.unit
-        // is always undefined ("sees all" is only the default) — that field
-        // ignores whatever unit the admin has picked via UnitPicker, the
-        // exact bug already fixed in loadAllPatients (see effectiveUnit's
-        // definition above). This effect has [] deps, so it needs the ref
-        // (kept fresh by its own effect), not the plain variable.
-        const generation = ++patientsFetchGenerationRef.current;
-        fetchActivePatients(effectiveUnitRef.current, hospitalIdRef.current)
-          .then(data => {
-            // A newer fetch (paginated, loadAllPatients, or another sync/
-            // cross-tab refresh) has started since — applying this response
-            // now would overwrite it with a stale scope.
-            if (generation !== patientsFetchGenerationRef.current) return;
-            const enriched = enrichPatientData(data);
-            setPatients(enriched);
-            reloadLabs(enriched);
-            saveActiveCache(data, hospitalIdRef.current ?? '');
-            setIsStale(false);
-            lastListLoadRef.current = Date.now();
-            setCacheTimestamp(null);
-            // Notify other open tabs that a sync just completed
-            try {
-              bc?.postMessage({ type: 'SYNC_COMPLETE', hospitalId: hospitalIdRef.current });
-            } catch { /* BroadcastChannel not supported (iOS 14-) */ }
-          })
-          .catch(() => {/* stay on current state */});
+        if (await refreshListRef.current()) {
+          // Notify other open tabs that a sync just completed
+          try {
+            bc?.postMessage({ type: 'SYNC_COMPLETE', hospitalId: hospitalIdRef.current });
+          } catch { /* BroadcastChannel not supported (iOS 14-) */ }
+        }
       } else if (!quiet) {
         toast.warning(`${remaining} change${remaining > 1 ? 's' : ''} couldn't sync. Will retry later.`);
       }
@@ -614,21 +664,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
         e.data?.hospitalId === (hospitalIdRef.current ?? effectiveHospitalId)
       ) {
         // Another tab synced — quietly refresh this tab's patient list.
-        // effectiveUnitRef, not userRef.current?.unit — same reasoning as the
-        // handleOnline sync-drain refetch above.
-        const generation = ++patientsFetchGenerationRef.current;
-        fetchActivePatients(effectiveUnitRef.current, hospitalIdRef.current)
-          .then(data => {
-            if (generation !== patientsFetchGenerationRef.current) return; // superseded
-            const enriched = enrichPatientData(data);
-            setPatients(enriched);
-            reloadLabs(enriched);
-            saveActiveCache(data, hospitalIdRef.current ?? '');
-            setIsStale(false);
-            lastListLoadRef.current = Date.now();
-            setCacheTimestamp(null);
-          })
-          .catch(() => {}); // silently ignore — this is a best-effort refresh
+        void refreshListRef.current();
       }
     };
     bc.addEventListener('message', handler);
@@ -759,11 +795,14 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const loadMorePatients = useCallback(async () => {
     if (!hasMore || isLoadingMore) return;
     setIsLoadingMore(true);
+    const generation = patientsFetchGenerationRef.current;
     try {
       const nextPage = currentPage + 1;
       const { patients: data, hasMore: more } = await fetchActivePatientsPage(
         effectiveUnit, nextPage, PATIENT_PAGE_SIZE, viewingHospitalId ?? undefined,
       );
+      // The list was reloaded or changed unit since: this page belongs to the old one.
+      if (generation !== patientsFetchGenerationRef.current) return;
       const enriched = enrichPatientData(data);
       setPatients(prev => {
         // Deduplicate in case a realtime event already added some rows
@@ -783,79 +822,44 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [hasMore, isLoadingMore, currentPage, effectiveUnit, viewingHospitalId]);
 
-  // ─── Load All Patients (lazy — Master/Discharge views) ───
-  // Tracks which unit scope the last successful full load covered, so a
-  // later change of effectiveUnit (admin picks a different unit) correctly
-  // triggers a fresh, re-scoped fetch instead of the hasLoadedAll guard
-  // silently freezing the list at whatever was loaded first.
-  const loadedAllUnitRef = useRef<string | undefined>(undefined);
+  // ─── Load All Patients (for the screens that need every patient) ───
+  // Changes identity only with the scope, so UIContext asks again exactly when
+  // the user, hospital or unit changes.
   const loadAllPatients = useCallback(async () => {
-    if (hasLoadedAll && loadedAllUnitRef.current === effectiveUnit) return;
+    wantedFullScopeRef.current = scope;
+    // First page still to come: it starts the full load itself when it is in.
+    // Starting here as well would let the two cancel each other.
+    if (!scope || firstPageScopeRef.current !== scope) return;
+    const current = fullListRef.current;
+    if (current?.scope === scope && current.status !== 'failed') return;
+    showSavedFullList();
+    await fetchFullList();
+  }, [scope, showSavedFullList, fetchFullList]);
+
+  // Reload the list as it is scoped now: everything when a screen asked for the
+  // full list, otherwise every active patient. Used when the app returns to the
+  // front with a stale list, when a save finds its patient gone, and after
+  // offline changes were sent (from this tab or another). True once shown.
+  const refreshPatientList = useCallback(async (): Promise<boolean> => {
+    if (!scope || !navigator.onLine) return false;
+    if (wantedFullScopeRef.current === scope) return fetchFullList();
     const generation = ++patientsFetchGenerationRef.current;
-
-    // Serve all-patients cache immediately if available
-    const cached = loadAllCache(effectiveHospitalId);
-    if (cached) {
-      setPatients(enrichPatientData(cached.patients));
-      setIsStale(true);
-      setCacheTimestamp(cached.cachedAt);
-    }
-
     try {
-      // effectiveUnit, not user?.unit: for an admin, user.unit is always
-      // undefined ("sees all patients" is only the *default*) — using it
-      // here ignored the admin's UnitPicker selection entirely, so Master
-      // List (and, since dashboard/pending/wenthome also call this, the
-      // regular dashboard too) always showed every unit's patients no
-      // matter which unit was selected.
-      const data = await fetchAllPatients(effectiveUnit);
-      if (generation !== patientsFetchGenerationRef.current) return; // superseded
+      const data = await fetchActivePatients(listScope.unit, listScope.viewingHospitalId);
+      if (generation !== patientsFetchGenerationRef.current) return false; // superseded
       const enriched = enrichPatientData(data);
       setPatients(enriched);
       reloadLabs(enriched);
-      saveAllCache(data, effectiveHospitalId);
-      setIsStale(false);
-      setCacheTimestamp(null);
-      setHasLoadedAll(true);
-      loadedAllUnitRef.current = effectiveUnit;
-      lastListLoadRef.current = Date.now();
-    } catch (err) {
-      if (generation !== patientsFetchGenerationRef.current) return; // superseded
-      console.error('[Patients] Failed to load all — serving cache:', err);
-      if (!cached) throw err; // no fallback — propagate so caller can handle
-    }
-  }, [hasLoadedAll, effectiveUnit, effectiveHospitalId]);
-
-  // Reload the list as it is scoped now: everything when a full list is
-  // loaded, otherwise every active patient. Used when the app returns to the
-  // front with a stale list, and when a save finds its patient gone.
-  const hasLoadedAllRef = useRef(hasLoadedAll);
-  useEffect(() => { hasLoadedAllRef.current = hasLoadedAll; }, [hasLoadedAll]);
-  const refreshPatientList = useCallback(async () => {
-    if (!userRef.current || !navigator.onLine) return;
-    const generation = ++patientsFetchGenerationRef.current;
-    const all = hasLoadedAllRef.current;
-    try {
-      const data = all
-        ? await fetchAllPatients(loadedAllUnitRef.current)
-        : await fetchActivePatients(effectiveUnitRef.current, hospitalIdRef.current);
-      if (generation !== patientsFetchGenerationRef.current) return; // superseded
-      const enriched = enrichPatientData(data);
-      setPatients(enriched);
-      reloadLabs(enriched);
-      if (all) {
-        saveAllCache(data, effectiveHospitalIdRef.current);
-      } else {
-        saveActiveCache(data, effectiveHospitalIdRef.current);
-        setHasMore(false); // every active patient is loaded now
-      }
+      saveActiveCache(data, listScope.hospitalId);
+      setHasMore(false); // every active patient is loaded now
       setIsStale(false);
       setCacheTimestamp(null);
       lastListLoadRef.current = Date.now();
+      return true;
     } catch {
-      // Offline or refused: keep showing what this phone has.
+      return false; // Offline or refused: keep showing what this phone has.
     }
-  }, []);
+  }, [scope, listScope, fetchFullList, setPatients, reloadLabs]);
   useEffect(() => { refreshListRef.current = refreshPatientList; }, [refreshPatientList]);
 
   // ─── Patient CRUD ───
@@ -1336,6 +1340,8 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [concurrentEditConflict, user?.hospitalId]);
 
+  const fullListStatus: FullListStatus = fullList?.scope === scope ? fullList.status : 'loading';
+
   const value = useMemo<PatientContextType>(() => ({
     patients: patientsWithLabs,
     isLoadingPatients,
@@ -1344,7 +1350,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     hasMore,
     isLoadingMore,
     loadMorePatients,
-    hasLoadedAll,
+    fullListStatus,
     loadAllPatients,
     updatePatient,
     addSurgery,
@@ -1367,7 +1373,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }), [
     patientsWithLabs, isLoadingPatients, isStale, cacheTimestamp,
     hasMore, isLoadingMore, loadMorePatients,
-    hasLoadedAll, loadAllPatients, updatePatient, addSurgery, addPatient, deletePatient,
+    fullListStatus, loadAllPatients, updatePatient, addSurgery, addPatient, deletePatient,
     renamePatientIpNo, addLabResult, loadPatientLabs, addInvestigation, deleteInvestigation, getPatient,
     fetchEmergencyPatient, saveRound, addVitalSign, concurrentEditConflict, resolveConcurrentEdit,
     realtimeStatus, forceReconnect, sessionExpired,

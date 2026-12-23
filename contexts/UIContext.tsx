@@ -89,20 +89,13 @@ export const UIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  // ─── Full patient list on direct landing ───
-  // currentView's initializer reads the URL hash directly, bypassing
-  // navigateTo entirely — the common case of opening the app straight to
-  // the dashboard (or reloading while already there) would otherwise only
-  // ever get the fast paginated first page, with no navigation event to
-  // trigger the full-list load below.
+  // ─── Full patient list ───
+  // Follows the screen itself, not the way it was opened: start-up, reload,
+  // side menu, back button and a changed address all end up here. Runs again
+  // when the user, hospital or unit changes (loadAllPatients is new then).
   useEffect(() => {
-    if (needsFullPatientList(currentView)) {
-      loadAllPatients().catch(err => console.error('[UI] Failed to load all patients:', err));
-    }
-    // Intentionally mount-only — subsequent view changes are covered by
-    // navigateTo's own trigger, not by re-running this on every render.
-
-  }, []);
+    if (needsFullPatientList(currentView)) void loadAllPatients();
+  }, [currentView, loadAllPatients]);
 
   // ─── Notifications: regenerate when patients or user changes ───
   const refreshNotifications = useCallback(() => {
@@ -121,12 +114,9 @@ export const UIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     window.location.hash = params?.id ? `#/${view}/${params.id}` : `#/${view}`;
     setCurrentView(view);
 
-    // Lazy-load all patients when entering views that need the full list —
-    // see needsFullPatientList for why the ward-grouped views need this too,
-    // not just the historical-record ones.
-    if (needsFullPatientList(view)) {
-      loadAllPatients().catch(err => console.error('[UI] Failed to load all patients:', err));
-    }
+    // The effect above covers a change of screen. This covers tapping the screen
+    // already open, which tries a failed load again.
+    if (needsFullPatientList(view)) void loadAllPatients();
 
     setTimeout(() => setIsTransitioning(false), 200);
   }, [loadAllPatients]);
