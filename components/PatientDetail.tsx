@@ -7,12 +7,13 @@ import { getLabTrend, needsPac, pacStage, isPendingSurgicalCandidate, wardOption
 import {
   ArrowLeft, Phone, MessageCircle, Activity, FileImage,
   Droplet, ClipboardCheck, HeartPulse,
-  TrendingUp, TrendingDown, Minus, AlertCircle, LogOut, FileText, Trash2,
+  AlertCircle, LogOut, FileText, Trash2,
   Download, Pill, ClipboardList, Droplets, Bandage,
   Send, ChevronDown, ChevronLeft, ChevronRight, Home, ArrowRightLeft, Pencil, Plus, Leaf,
 } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
 import AllergyLine from '../src/features/rounds/AllergyLine';
+import TrendArrow from '../src/features/labs/TrendArrow';
 import RoundNotesTimeline from '../src/features/patient/RoundNotesTimeline';
 import OrdersCard from '../src/features/patient/OrdersCard';
 import { startRoundAt } from '../utils/roundPosition';
@@ -175,13 +176,6 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
     deletePatient(patient.ipNo);
     setShowDeleteConfirm(false);
     dismiss();
-  };
-
-  const TrendIcon = ({ trend }: { trend: string }) => {
-    if (trend === 'up')    return <TrendingUp   className="w-3.5 h-3.5 text-vital-critical" />;
-    if (trend === 'down')  return <TrendingDown  className="w-3.5 h-3.5 text-vital-normal" />;
-    if (trend === 'equal') return <Minus         className="w-3.5 h-3.5 text-ink-faint" />;
-    return null;
   };
 
   const mobileNumber = patient.mobile?.replace(/\D/g, '') ?? '';
@@ -670,7 +664,7 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
                     <div key={lt.name} className="bg-surface rounded-xl p-3 border border-line">
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-[10px] font-bold text-ink-muted uppercase">{lt.name}</span>
-                        <TrendIcon trend={data.trend} />
+                        <TrendArrow trend={data.trend} />
                       </div>
                       {data.latest !== undefined ? (
                         <>
