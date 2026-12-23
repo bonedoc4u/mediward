@@ -20,7 +20,7 @@
 /// <reference types="vite-plugin-pwa/vanillajs" />
 
 import { clientsClaim } from 'workbox-core';
-import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching';
+import { precacheAndRoute, cleanupOutdatedCaches, createHandlerBoundToURL } from 'workbox-precaching';
 import { registerRoute, NavigationRoute } from 'workbox-routing';
 import { NetworkFirst } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
@@ -63,10 +63,17 @@ cleanupOutdatedCaches();
 
 // ─── SPA fallback: all navigation requests serve index.html ───
 // This makes client-side routing work when the user loads a deep link.
-registerRoute(new NavigationRoute(new NetworkFirst({
-  networkTimeoutSeconds: 3,
-  cacheName: 'shell-cache',
-})));
+//
+// Always the index.html saved with THIS worker, never one from the network:
+// index.html names its script files, and this worker only holds its own. While
+// an update waits, the network's index.html belongs to the NEW version; keeping
+// that copy opened a blank page as soon as the server could not be reached.
+registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html')));
+
+// Earlier versions kept those network copies here. Nothing reads them now.
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.caches.delete('shell-cache'));
+});
 
 // ─── Supabase API: NetworkFirst with 60s max age ───
 // Clinical data (vitals, labs) must not be served stale for more than 60s.
