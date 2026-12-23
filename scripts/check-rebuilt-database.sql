@@ -91,6 +91,20 @@ BEGIN
     RAISE EXCEPTION 'labs.sample_time is missing';
   END IF;
 
+  -- 8. "No known allergies" is its own answer (audit F6): it starts as
+  --    "not recorded" and cannot stand beside a listed allergy.
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = 'public' AND table_name = 'patients'
+                   AND column_name = 'no_known_allergies'
+                   AND is_nullable = 'NO' AND column_default = 'false') THEN
+    RAISE EXCEPTION 'patients.no_known_allergies is missing or does not start as false';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                 WHERE tgrelid = 'public.patients'::regclass
+                   AND tgname = 't_patients_allergy_answer' AND tgenabled = 'O') THEN
+    RAISE EXCEPTION 'the rule that a listed allergy clears no_known_allergies is missing';
+  END IF;
+
   RAISE NOTICE 'Rebuilt database checks passed.';
 END
 $check$;
