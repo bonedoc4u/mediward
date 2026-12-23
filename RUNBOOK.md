@@ -58,14 +58,17 @@ gh workflow run deploy-production.yml --ref v1.2.2
 
 **ETA: 5–15 minutes.** DB rollbacks are the most dangerous — always backup first.
 
-### Step 0 — Take a point-in-time backup before touching anything
+### Step 0 — Take a full backup before touching anything
+
+The project is on Supabase's free plan, which makes **no automatic backups**
+(checked 23 Dec 2026: none listed). The only backups are the ones you make.
 
 ```bash
-# Supabase daily backups are automatic (Pro plan).
-# Verify the last backup timestamp before proceeding:
-supabase projects list  # find your project ref
-supabase db dump --project-ref $PROD_PROJECT_REF -f backup-$(date +%Y%m%d-%H%M%S).sql
+PROD_PROJECT_REF=<production ref> scripts/backup/backup-production.sh
 ```
+
+Then prove that it restores (see [Backups](#backups-make-test-restore)).
+Do not use `supabase db dump` on its own: it saves the table structure only, no patients.
 
 ### Step 1 — Write the rollback migration
 
@@ -118,16 +121,47 @@ SELECT * FROM supabase_migrations.schema_migrations ORDER BY version DESC LIMIT 
 # 3. If the failed migration left the DB in a partial state, roll back the transaction:
 ROLLBACK;
 
-# 4. If the schema is corrupted, restore from the Point-in-Time backup:
-#    Supabase dashboard → Database → Backups → Restore to point in time
-#    (Select the timestamp from Step 0 above)
+# 4. If the schema is corrupted, stop and restore from the Step 0 backup:
+#    see "Restoring for real" in the Backups section below
 
 # 5. After restore, re-push only the migrations that were clean:
 supabase db push --project-ref $PROD_PROJECT_REF
 ```
 
-**Escalate to Supabase support** if PITR restore is needed:
+**Escalate to Supabase support** if the database itself will not start or respond:
 `supabase.com/support` — include your project ref and the exact error.
+
+---
+
+## Backups: make, test, restore
+
+**When:** every week, and before every production database change.
+
+| Step | Command |
+|---|---|
+| Make | `PROD_PROJECT_REF=<ref> scripts/backup/backup-production.sh` |
+| Test | `scripts/backup/test-restore.sh ~/MediWard-Backups/<file>.sparseimage` |
+| Second copy | Copy the locked file to a USB drive kept somewhere safe |
+
+- The backup holds every table, the staff logins and the X-ray files, in one
+  AES-256 encrypted file. It only reads from production.
+- It must end with `SAVED`, and the test with `PASSED`. Anything else is not a backup.
+- The passphrase is not stored anywhere. Keep it in your password manager:
+  without it the backup cannot be opened by anyone.
+- Never put a backup in the code folder (the repository is public), in a
+  synced folder, in chat or in email. Delete old copies you no longer need.
+- Not in the backup: Supabase project settings, edge function secrets, vault
+  secrets, sign-in sessions. After a restore everybody signs in again.
+- With the Pro plan Supabase also keeps daily backups for 7 days. Check in the
+  dashboard (Database → Backups) that dated backups are really listed.
+
+### Restoring for real
+
+Never load a backup over the live database: that can destroy newer records.
+Restore into a **new, empty** Supabase project, compare it, then point the app
+at it. `test-restore.sh` shows the exact order: migrations, `data.sql`, X-ray
+files, compare fingerprints. This has only been tried on a database on this
+Mac, not on a hosted project, so get help before doing it for a real hospital.
 
 ---
 
