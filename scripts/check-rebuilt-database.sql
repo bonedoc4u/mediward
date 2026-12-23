@@ -78,6 +78,19 @@ BEGIN
     RAISE EXCEPTION 'Live-update tables without row-level security: %', bad;
   END IF;
 
+  -- 7. A test can be repeated on the same day (audit F8): labs has no
+  --    unique rule besides its own id, and has the sample time.
+  SELECT string_agg(conname, ', ') INTO bad
+  FROM pg_constraint
+  WHERE conrelid = 'public.labs'::regclass AND contype = 'u';
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'labs would refuse a repeat test: %', bad;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = 'public' AND table_name = 'labs' AND column_name = 'sample_time') THEN
+    RAISE EXCEPTION 'labs.sample_time is missing';
+  END IF;
+
   RAISE NOTICE 'Rebuilt database checks passed.';
 END
 $check$;
