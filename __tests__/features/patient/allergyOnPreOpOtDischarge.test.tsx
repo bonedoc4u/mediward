@@ -92,6 +92,7 @@ describe.each(ANSWERS)('"%s"', (words, over) => {
   it('is printed under the name in the OT list PDF and Excel file', () => {
     exportOTListToPDF([row()], [p], 'Major', meta);
     expect(h.table.mock.calls[0][1].body[1]).toContain(`Patient A\n${words}`);
+    expect(h.table.mock.calls[0][1].rowPageBreak).toBe('avoid'); // a row is never split over two pages
     exportOTListToExcel([row()], [p], 'Major', meta);
     const sheet = Object.values(h.sheet.mock.calls[0][0].Sheets)[0] as Record<string, { v: unknown }>;
     expect(sheet.E6.v).toBe(`Patient A\n${words}`);

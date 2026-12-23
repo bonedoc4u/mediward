@@ -179,6 +179,7 @@ export function exportOTListToPDF(otList: OTPatient[], patients: readonly Patien
   autoTable(doc, {
     body: tableRows,
     startY: 35,
+    rowPageBreak: 'avoid', // never half an allergy list at the foot of a page
     theme: 'grid',
     styles: {
         fontSize: 8, cellPadding: 1.5, lineColor: [0, 0, 0], lineWidth: 0.1,
