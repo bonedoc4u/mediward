@@ -12,6 +12,7 @@ import autoTable from 'jspdf-autotable';
 import { Capacitor } from '@capacitor/core';
 import { Patient } from '../types';
 import { calculatePOD, sortByBed } from './calculations';
+import { allergyPrintText } from '../src/features/patient/allergyPrint';
 
 export interface WardSection {
   name: string;
@@ -57,7 +58,7 @@ export async function exportWardListPDF(opts: ExportOptions): Promise<void> {
       const pod = calculatePOD(p.dos);
       return [
         shortBed(p.bed),
-        `${p.name}\nIP ${p.ipNo}`,
+        `${p.name}\nIP ${p.ipNo}\n${allergyPrintText(p)}`,
         `${p.age} / ${p.gender?.[0] ?? ''}`,
         p.diagnosis || '—',
         (p.comorbidities ?? []).join(', ') || '—',
@@ -71,6 +72,7 @@ export async function exportWardListPDF(opts: ExportOptions): Promise<void> {
       head: [['Bed', 'Name / IP No', 'Age/Sex', 'Diagnosis', 'Comorbidities', 'Procedure', 'POD', 'Notes']],
       body: rows,
       startY: y + 4,
+      rowPageBreak: 'avoid', // never half an allergy list at the foot of a page
       margin: { left: MARGIN, right: MARGIN, top: MARGIN + 12 },
       theme: 'grid',
       styles: {
