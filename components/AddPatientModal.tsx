@@ -13,6 +13,8 @@ import { validateName, validateDiagnosis, validateMobile } from '../utils/patien
 import { todayYmd } from '../utils/dates';
 import { pacStage, reconcilePlannedDos, wardOptionsForPatient } from '../utils/calculations';
 import { pacStatusBlock, withPacStatus } from '../src/features/pac/pacRules';
+import AllergyField from '../src/features/patient/AllergyField';
+import { withTyped } from '../src/features/patient/withTyped';
 
 interface Props {
   isOpen: boolean;
@@ -324,14 +326,14 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
       const timer = setTimeout(() => {
         try {
           sessionStorage.setItem(STEP_KEY, JSON.stringify({
-            step, formData, selectedComorbidities, drugAllergies,
+            step, formData, selectedComorbidities, drugAllergies, customComorbidity, customAllergyInput,
           }));
         } catch { /* ignore */ }
       }, 500);
       return () => clearTimeout(timer);
     }
     return undefined;
-  }, [formData, step, selectedComorbidities, drugAllergies, initialData, isOpen]);
+  }, [formData, step, selectedComorbidities, drugAllergies, customComorbidity, customAllergyInput, initialData, isOpen]);
 
   // ── Scan Slip (OCR) ──────────────────────────────────────────────────────────
   const scanInputRef = useRef<HTMLInputElement>(null);
@@ -355,6 +357,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
       doa: defaultDoa ?? todayYmd(),
     }));
     setSelectedComorbidities([]);
+    setCustomComorbidity('');
     setStepRaw(1);
 
     // 2. Reset OCR tracking state
@@ -517,6 +520,10 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
     setOcrMobileConflict(null);
     setOcrUnrecognised([]);
     setShowOcrBanner(false);
+    // Text left in these boxes is saved too, so it must never carry over to
+    // the next patient.
+    setCustomComorbidity('');
+    setCustomAllergyInput('');
 
     if (isOpen && initialData) {
       setFormData({
@@ -560,6 +567,8 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
             setFormData(restoredForm);
             if (parsed.selectedComorbidities) setSelectedComorbidities(parsed.selectedComorbidities);
             if (parsed.drugAllergies) setDrugAllergies(parsed.drugAllergies);
+            if (parsed.customComorbidity) setCustomComorbidity(parsed.customComorbidity);
+            if (parsed.customAllergyInput) setCustomAllergyInput(parsed.customAllergyInput);
             const n = parsed.step ? parseInt(String(parsed.step), 10) : 1;
             setStepRaw(n >= 1 && n <= 3 ? n : 1);
             return;
@@ -601,13 +610,15 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
     }
   };
 
+  const commitComorbidity = () => {
+    setSelectedComorbidities(withTyped(selectedComorbidities, customComorbidity));
+    setCustomComorbidity('');
+  };
+
   const addCustomComorbidity = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && customComorbidity.trim()) {
       e.preventDefault();
-      if (!selectedComorbidities.includes(customComorbidity.trim())) {
-        setSelectedComorbidities([...selectedComorbidities, customComorbidity.trim()]);
-      }
-      setCustomComorbidity('');
+      commitComorbidity();
     }
   };
 
@@ -639,8 +650,8 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
       diagnosis: formData.diagnosis,
       modeOfInjury: formData.modeOfInjury || undefined,
       admissionSource: (formData.admissionSource as Patient['admissionSource']) || undefined,
-      comorbidities: selectedComorbidities,
-      drugAllergies,
+      comorbidities: withTyped(selectedComorbidities, customComorbidity),
+      drugAllergies: withTyped(drugAllergies, customAllergyInput),
       doa: formData.doa,
       procedure: formData.procedure,
       dos: newDos,
@@ -686,8 +697,8 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
       diagnosis: formData.diagnosis,
       modeOfInjury: formData.modeOfInjury || undefined,
       admissionSource: (formData.admissionSource as Patient['admissionSource']) || undefined,
-      comorbidities: selectedComorbidities,
-      drugAllergies,
+      comorbidities: withTyped(selectedComorbidities, customComorbidity),
+      drugAllergies: withTyped(drugAllergies, customAllergyInput),
       doa: formData.doa,
       procedure: formData.procedure,
       dos: formData.dos || undefined,
@@ -1095,7 +1106,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
                   </label>
                   <button
                     type="button"
-                    onClick={() => setShowComorbidityPicker(v => !v)}
+                    onClick={() => { commitComorbidity(); setShowComorbidityPicker(v => !v); }}
                     className="text-xs text-teal-600 hover:text-blue-800 font-medium"
                   >
                     {showComorbidityPicker ? 'Hide list' : '+ Add'}
@@ -1180,38 +1191,12 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
           {/* ── Step 3: Status & Plan ── */}
           {step === 3 && (
             <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">
-                  Drug Allergies <span className="normal-case font-normal text-red-500 ml-1">⚠ Safety critical</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="Type allergy and press Enter (e.g. Penicillin, NSAIDs)…"
-                  className="w-full text-sm p-2 border border-red-200 rounded-md bg-red-50 focus:bg-white focus:ring-2 focus:ring-red-400 outline-none mb-2"
-                  value={customAllergyInput}
-                  onChange={e => setCustomAllergyInput(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' && customAllergyInput.trim()) {
-                      e.preventDefault();
-                      const val = customAllergyInput.trim();
-                      if (!drugAllergies.includes(val)) setDrugAllergies(prev => [...prev, val]);
-                      setCustomAllergyInput('');
-                    }
-                  }}
-                />
-                {drugAllergies.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {drugAllergies.map(a => (
-                      <span key={a} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800 shadow-sm">
-                        {a}
-                        <button type="button" onClick={() => setDrugAllergies(prev => prev.filter(x => x !== a))} aria-label={`Remove ${a}`} className="hover:bg-red-200 rounded-full p-0.5"><X className="w-3 h-3" /></button>
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-slate-500">No known drug allergies recorded.</p>
-                )}
-              </div>
+              <AllergyField
+                allergies={drugAllergies}
+                onAllergies={setDrugAllergies}
+                typed={customAllergyInput}
+                onTyped={setCustomAllergyInput}
+              />
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
@@ -1290,6 +1275,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
                     const err = validateStep(step);
                     if (err) { setStepError(err); return; }
                     setStepError(null);
+                    commitComorbidity(); // shown as a tag, not left out of sight
                     setStep(step + 1);
                   }}
                   className="flex-1 min-h-[44px] bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 rounded transition-colors"
