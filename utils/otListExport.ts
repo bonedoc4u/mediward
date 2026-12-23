@@ -1,7 +1,11 @@
 import * as XLSX from 'xlsx-js-style';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { Patient } from '../types';
+import { allergyText } from '../src/features/patient/allergyAnswer';
+import { allergyPrintText } from '../src/features/patient/allergyPrint';
 import { OTPatient, OTType } from './otListTypes';
+import { otRowAllergy } from './otListAllergy';
 
 export interface OTListExportMeta {
   hospitalName: string;
@@ -12,7 +16,7 @@ export interface OTListExportMeta {
   otTime: string;
 }
 
-export function exportOTListToExcel(otList: OTPatient[], activeTab: OTType, meta: OTListExportMeta): void {
+export function exportOTListToExcel(otList: OTPatient[], patients: readonly Patient[], activeTab: OTType, meta: OTListExportMeta): void {
   const { hospitalName, department, selectedDate, surgeon, surgeonUnit, otTime } = meta;
   const wb = XLSX.utils.book_new();
   const wsData: any[][] = [];
@@ -51,7 +55,8 @@ export function exportOTListToExcel(otList: OTPatient[], activeTab: OTType, meta
       const wardNum = patient.ward.replace(/Ward\s*/i, '').trim();
 
       wsData.push([
-          '', displaySequence++, patient.ipNo, patient.unit, patient.name,
+          '', displaySequence++, patient.ipNo, patient.unit,
+          `${patient.name}\n${otRowAllergy(patient, patients, allergyText)}`,
           `${patient.age}/${patient.gender}`, wardNum, patient.diagnosis,
           patient.procedure, patient.cArm, patient.implants
       ]);
@@ -118,7 +123,7 @@ export function exportOTListToExcel(otList: OTPatient[], activeTab: OTType, meta
   XLSX.writeFile(wb, `${activeTab}_OT_List_${selectedDate}.xlsx`);
 }
 
-export function exportOTListToPDF(otList: OTPatient[], activeTab: OTType, meta: OTListExportMeta): void {
+export function exportOTListToPDF(otList: OTPatient[], patients: readonly Patient[], activeTab: OTType, meta: OTListExportMeta): void {
   const { hospitalName, department, selectedDate, surgeon, surgeonUnit, otTime } = meta;
   const doc = new jsPDF('l', 'mm', 'a4');
 
@@ -164,7 +169,8 @@ export function exportOTListToPDF(otList: OTPatient[], activeTab: OTType, meta: 
       const wardNum = patient.ward.replace(/Ward\s*/i, '').trim();
 
       tableRows.push([
-          '', displaySequence++, patient.ipNo, patient.unit, patient.name,
+          '', displaySequence++, patient.ipNo, patient.unit,
+          `${patient.name}\n${otRowAllergy(patient, patients, allergyPrintText)}`,
           `${patient.age}/${patient.gender}`, wardNum, patient.diagnosis,
           patient.procedure, patient.cArm, patient.implants
       ]);
@@ -173,6 +179,7 @@ export function exportOTListToPDF(otList: OTPatient[], activeTab: OTType, meta: 
   autoTable(doc, {
     body: tableRows,
     startY: 35,
+    rowPageBreak: 'avoid', // never half an allergy list at the foot of a page
     theme: 'grid',
     styles: {
         fontSize: 8, cellPadding: 1.5, lineColor: [0, 0, 0], lineWidth: 0.1,
