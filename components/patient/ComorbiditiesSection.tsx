@@ -10,6 +10,7 @@ import { HeartPulse, Plus, X } from 'lucide-react';
 import { Patient, ComorbidityEntry } from '../../types';
 import { useComorbidityPresets } from '../../hooks/useComorbidityPresets';
 import EditableSectionCard from './EditableSectionCard';
+import { withTyped } from '../../src/features/patient/withTyped';
 
 interface Props {
   patient: Patient;
@@ -21,25 +22,34 @@ const ComorbiditiesSection: React.FC<Props> = ({ patient, canEdit, onUpdate }) =
   const { comorbidityMap } = useComorbidityPresets();
   const [comorbidities, setComorbidities] = useState<string[]>(patient.comorbidities);
   const [allergies, setAllergies] = useState<string[]>(patient.drugAllergies ?? []);
+  // Text still in the boxes. Kept here, not in ChipEditor, so Save includes it.
+  const [comorbidityText, setComorbidityText] = useState('');
+  const [allergyText, setAllergyText] = useState('');
+
+  const reset = (nextComorbidities: string[], nextAllergies: string[]) => {
+    setComorbidities(nextComorbidities);
+    setAllergies(nextAllergies);
+    setComorbidityText('');
+    setAllergyText('');
+  };
 
   useEffect(() => {
-    setComorbidities(patient.comorbidities);
-    setAllergies(patient.drugAllergies ?? []);
+    reset(patient.comorbidities, patient.drugAllergies ?? []);
   }, [patient.ipNo]);
 
   const handleSave = (): string | null => {
+    const nextComorbidities = withTyped(comorbidities, comorbidityText);
+    const nextAllergies = withTyped(allergies, allergyText);
     onUpdate({
       ...patient,
-      comorbidities,
-      drugAllergies: allergies.length ? allergies : undefined,
+      comorbidities: nextComorbidities,
+      drugAllergies: nextAllergies.length ? nextAllergies : undefined,
     });
+    reset(nextComorbidities, nextAllergies);
     return null;
   };
 
-  const handleCancel = () => {
-    setComorbidities(patient.comorbidities);
-    setAllergies(patient.drugAllergies ?? []);
-  };
+  const handleCancel = () => reset(patient.comorbidities, patient.drugAllergies ?? []);
 
   const shortOf = (item: string) => comorbidityMap.find(e => e.full === item)?.short ?? item;
   const hasContent = patient.comorbidities.length > 0 || (patient.drugAllergies?.length ?? 0) > 0;
@@ -67,8 +77,8 @@ const ComorbiditiesSection: React.FC<Props> = ({ patient, canEdit, onUpdate }) =
       }
       edit={
         <div className="space-y-3">
-          <ChipEditor label="Comorbidities" items={comorbidities} onChange={setComorbidities} tone="slate" placeholder="Add custom comorbidity…" presets={comorbidityMap} />
-          <ChipEditor label="Drug allergies" items={allergies} onChange={setAllergies} tone="red" placeholder="Add drug allergy…" />
+          <ChipEditor label="Comorbidities" items={comorbidities} onChange={setComorbidities} text={comorbidityText} onText={setComorbidityText} tone="slate" placeholder="Add custom comorbidity…" presets={comorbidityMap} />
+          <ChipEditor label="Drug allergies" items={allergies} onChange={setAllergies} text={allergyText} onText={setAllergyText} tone="red" placeholder="Add drug allergy…" />
         </div>
       }
     />
@@ -97,17 +107,15 @@ const ChipEditor: React.FC<{
   label: string;
   items: string[];
   onChange: (items: string[]) => void;
+  text: string;
+  onText: (text: string) => void;
   tone: keyof typeof TONE;
   placeholder: string;
   presets?: ComorbidityEntry[];
-}> = ({ label, items, onChange, tone, placeholder, presets }) => {
-  const [text, setText] = useState('');
-
-  const add = (value: string) => {
-    const v = value.trim();
-    if (!v || items.some(i => i.toLowerCase() === v.toLowerCase())) { setText(''); return; }
-    onChange([...items, v]);
-    setText('');
+}> = ({ label, items, onChange, text, onText, tone, placeholder, presets }) => {
+  const addTyped = () => {
+    onChange(withTyped(items, text));
+    onText('');
   };
 
   const shortOf = (item: string) => presets?.find(p => p.full === item)?.short ?? item;
@@ -139,7 +147,7 @@ const ChipEditor: React.FC<{
               key={p.short}
               type="button"
               title={p.full}
-              onClick={() => add(p.full)}
+              onClick={() => onChange(withTyped(items, p.full))}
               className="flex items-center gap-1 px-2 py-1 rounded-md text-xs border border-line bg-surface-card text-ink-muted hover:border-accent hover:text-accent-fg hover:bg-accent-soft transition-colors"
             >
               <Plus className="w-3 h-3" /> <span className="font-semibold font-mono">{p.short}</span>
@@ -152,12 +160,12 @@ const ChipEditor: React.FC<{
       <div className="flex gap-2">
         <input
           value={text}
-          onChange={e => setText(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(text); } }}
+          onChange={e => onText(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addTyped(); } }}
           placeholder={placeholder}
-          className="flex-1 px-3 py-2 min-h-[40px] border border-line rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent"
+          className="flex-1 px-3 py-2 min-h-[44px] border border-line rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent"
         />
-        <button onClick={() => add(text)} disabled={!text.trim()} aria-label={`Add to ${label}`} className="w-10 h-10 flex items-center justify-center bg-accent hover:bg-accent-pressed disabled:opacity-30 text-white rounded-lg transition-colors shrink-0">
+        <button onClick={addTyped} disabled={!text.trim()} aria-label={`Add to ${label}`} className="w-11 h-11 flex items-center justify-center bg-accent hover:bg-accent-pressed disabled:opacity-30 text-white rounded-lg transition-colors shrink-0">
           <Plus className="w-4 h-4" />
         </button>
       </div>
