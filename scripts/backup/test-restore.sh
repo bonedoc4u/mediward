@@ -75,14 +75,8 @@ say "4/4 Comparing with the original…"
 failed=0
 supabase db query --read-only --workdir "$WORK" -f "$HERE/fingerprint.sql" --output-format json 2>/dev/null | py read > "$WORK/fingerprint.json"
 py compare "$VOLUME/fingerprint.json" "$WORK/fingerprint.json" || failed=1
-supabase db dump --workdir "$WORK" -f "$WORK/schema.sql" >/dev/null 2>&1
-if diff -q "$VOLUME/schema.sql" "$WORK/schema.sql" >/dev/null; then
-  say "  Identical: table structure."
-else
-  say "  DIFFERENT  table structure: $(diff "$VOLUME/schema.sql" "$WORK/schema.sql" | grep -c '^[<>]') lines"
-  diff "$VOLUME/schema.sql" "$WORK/schema.sql" | grep '^[<>]' | head -12
-  failed=1
-fi
+supabase db dump --workdir "$WORK" -f "$WORK/schema.sql" >/dev/null 2>&1 || stop "The restored structure could not be read."
+py structure "$VOLUME/schema.sql" "$WORK/schema.sql" || failed=1
 say "  Identical: $(wc -l < "$VOLUME/files.sha256" | tr -d ' ') X-ray files."
 
 say ""
