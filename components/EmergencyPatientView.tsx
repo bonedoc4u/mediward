@@ -12,6 +12,7 @@ import React, { useRef, useEffect } from 'react';
 import { AlertTriangle, X, Calendar, Activity, CheckSquare, ClipboardList } from 'lucide-react';
 import { Patient } from '../types';
 import { getStatusColor } from '../utils/calculations';
+import { compareLabs } from '../src/features/labs/labOrder';
 
 interface Props {
   patient: Patient;
@@ -34,7 +35,7 @@ const EmergencyPatientView: React.FC<Props> = ({ patient, reason, onClose }) => 
   const pendingTodos = patient.todos.filter(t => !t.isDone);
   const latestRound = [...patient.dailyRounds].sort((a, b) => b.date.localeCompare(a.date))[0];
   const recentLabs = [...patient.labResults]
-    .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
+    .sort((a, b) => compareLabs(b, a))
     .slice(0, 6);
 
   return (

@@ -29,10 +29,12 @@ import { countRoundedToday } from '../src/features/rounds/roundNotes';
 import RoundWardCard from '../src/features/rounds/RoundWardCard';
 import RoundProgress from '../src/features/rounds/RoundProgress';
 import WriteArea from '../src/features/permissions/WriteArea';
+import LabsStatusNote from '../src/features/labs/LabsStatusNote';
+import { labWhen, latestPerTest } from '../src/features/labs/labOrder';
 
 const RoundMode: React.FC = () => {
   const { patients, updatePatient, saveRound, navigateTo, sessionExpired, logout } = useApp();
-  const { forceReconnect } = usePatients();
+  const { forceReconnect, loadPatientLabs } = usePatients();
   const { icuWardNames, customTodoShortcuts } = useConfig();
   const { quality: networkQuality } = useNetworkQuality();
 
@@ -492,12 +494,7 @@ const RoundMode: React.FC = () => {
 
   // Latest lab value per type (most recent date wins, max 6 shown)
   const latestLabs = (() => {
-    if (!patient.labResults?.length) return [];
-    const byType = new Map<string, { type: string; value: number; date: string }>();
-    [...patient.labResults]
-      .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''))
-      .forEach(r => byType.set(r.type, { type: r.type, value: r.value, date: r.date }));
-    return [...byType.values()].slice(0, 6);
+    return latestPerTest(patient.labResults ?? []).slice(0, 6);
   })();
 
   return (
@@ -813,6 +810,7 @@ const RoundMode: React.FC = () => {
               the current implementation (no abnormal/normal distinction existed
               before this change either); preserved as plain neutral text, not
               invented as part of this color-token conversion. */}
+          <LabsStatusNote patient={patient} onRetry={() => loadPatientLabs(patient.ipNo)} />
           {latestLabs.length > 0 && (
             <div>
               <p className="text-xs font-bold text-ink-muted uppercase tracking-wider mb-1.5">Latest Investigations</p>
@@ -821,7 +819,7 @@ const RoundMode: React.FC = () => {
                   <div key={lab.type} className="bg-surface-sunken rounded-lg px-2 py-1.5 border border-line min-w-0">
                     <p className="text-[9px] text-ink-muted uppercase tracking-wide truncate">{lab.type}</p>
                     <p className="text-sm font-bold text-ink">{lab.value}</p>
-                    <p className="text-[9px] text-ink-muted">{lab.date}</p>
+                    <p className="text-[9px] text-ink-muted">{labWhen(lab)}</p>
                   </div>
                 ))}
               </div>

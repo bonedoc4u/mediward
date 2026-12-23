@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Patient, LabResult, LabTypeConfig } from '../types';
 import { useConfig } from '../contexts/AppContext';
 import {
@@ -6,130 +6,29 @@ import {
   ReferenceLine, ResponsiveContainer,
 } from 'recharts';
 import { Activity, Plus, Search, ChevronDown } from 'lucide-react';
-import { todayYmd } from '../utils/dates';
+import { formatDayMonth } from '../utils/dates';
 import TrendArrow, { type Trend } from '../src/features/labs/TrendArrow';
+import AddEntrySheet, { type LabEntry } from '../src/features/labs/AddEntrySheet';
+import LabsStatusNote from '../src/features/labs/LabsStatusNote';
+import { labWhen, resultsOf } from '../src/features/labs/labOrder';
 
 interface Props {
   patients: Patient[];
   /** Omit for a user who may not add lab results: the "Add entry" buttons are then not shown. */
   onAddResult?: (patientId: string, result: LabResult) => void;
   initialPatientId?: string;
+  /** Fetch this patient's labs now: called when a patient is opened, and by "Try again". */
+  onLoadLabs?: (patientId: string) => void;
 }
-
-interface LabEntry { id: string; date: string; value: number; }
-
-// ─── BottomSheet ──────────────────────────────────────────────────────────────
-const BottomSheet: React.FC<{ isOpen: boolean; onClose: () => void; children: React.ReactNode }> = ({
-  isOpen, onClose, children,
-}) => {
-  if (!isOpen) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <div className="relative w-full max-w-lg bg-surface-card rounded-t-2xl shadow-2xl
-                      animate-in slide-in-from-bottom duration-300 max-h-[90vh] overflow-y-auto">
-        <div className="flex justify-center pt-3 pb-1">
-          <div className="w-10 h-1 bg-surface-sunken rounded-full" />
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-};
-
-// ─── Add Entry Sheet ──────────────────────────────────────────────────────────
-const AddEntrySheet: React.FC<{
-  isOpen: boolean;
-  param: LabTypeConfig | null;
-  onClose: () => void;
-  onSave: (paramId: string, entry: LabEntry) => void;
-}> = ({ isOpen, param, onClose, onSave }) => {
-  const [value, setValue] = useState('');
-  const [date, setDate]   = useState(todayYmd());
-
-  const numVal  = parseFloat(value);
-  const isHigh  = !isNaN(numVal) && !!param && param.alertHigh !== null && numVal > param.alertHigh;
-  const isValid = value !== '' && !isNaN(numVal) && !!date;
-
-  const handleSave = () => {
-    if (!isValid || !param) return;
-    onSave(param.id, { id: crypto.randomUUID(), date, value: numVal });
-    setValue('');
-    setDate(todayYmd());
-    onClose();
-  };
-
-  const borderClass = isHigh
-    ? 'border-vital-critical-border focus-within:border-vital-critical'
-    : 'border-line focus-within:border-accent';
-
-  const hintClass = isHigh ? 'text-vital-critical-fg' : 'text-ink-faint';
-
-  const hintText = isHigh
-    ? `↑ Above alert threshold (>${param?.alertHigh})`
-    : param?.alertHigh != null
-    ? `Alert threshold: >${param.alertHigh} ${param.unit}`
-    : '';
-
-  return (
-    <BottomSheet isOpen={isOpen} onClose={onClose}>
-      <div className="p-5 space-y-4 pb-8">
-        <h3 className="text-base font-semibold text-ink">Add {param?.name} entry</h3>
-
-        <div className="space-y-1">
-          <label className="text-[10px] font-medium tracking-widest uppercase text-ink-muted">
-            Value ({param?.unit})
-          </label>
-          <div className={`flex items-center bg-surface-card border rounded-xl overflow-hidden
-                           focus-within:ring-2 focus-within:ring-accent/20 transition-all ${borderClass}`}>
-            <input
-              type="number"
-              inputMode="decimal"
-              value={value}
-              onChange={e => setValue(e.target.value)}
-              placeholder="0.0"
-              autoFocus
-              className="flex-1 px-4 py-3 text-2xl font-bold font-mono outline-none bg-transparent text-ink"
-            />
-            <span className="px-4 text-sm text-ink-faint font-medium">{param?.unit}</span>
-          </div>
-          <p className={`text-[10px] font-medium ${hintClass}`}>{hintText}</p>
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-[10px] font-medium tracking-widest uppercase text-ink-muted">
-            Date of test
-          </label>
-          <input
-            type="date"
-            value={date}
-            onChange={e => setDate(e.target.value)}
-            max={todayYmd()}
-            className="w-full bg-surface-card border border-line rounded-xl px-4 py-2.5
-                       text-sm font-semibold text-ink focus:outline-none
-                       focus:ring-2 focus:ring-accent/20 focus:border-accent"
-          />
-        </div>
-
-        <button
-          onClick={handleSave}
-          disabled={!isValid}
-          className="w-full py-3 bg-accent hover:bg-accent-pressed disabled:opacity-40
-                     text-white font-semibold rounded-xl transition-colors"
-        >
-          Save entry
-        </button>
-      </div>
-    </BottomSheet>
-  );
-};
 
 // ─── Lab Chart Card ───────────────────────────────────────────────────────────
 const LabChartCard: React.FC<{
   param: LabTypeConfig;
   entries: LabEntry[];
+  /** Is an empty `entries` really "no results"? */
+  status: Patient['labsStatus'];
   onAddEntry?: (paramId: string) => void;
-}> = ({ param, entries, onAddEntry }) => {
+}> = ({ param, entries, status = 'ready', onAddEntry }) => {
   const latest = entries[entries.length - 1];
   const prev   = entries[entries.length - 2];
 
@@ -146,9 +45,6 @@ const LabChartCard: React.FC<{
   const borderClass = isHigh ? 'border-vital-critical-border' : 'border-line';
   const valueClass  = isHigh ? 'text-vital-critical-fg' : 'text-ink';
 
-  const fmtDate = (d: string) =>
-    new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-
   return (
     <div className={`bg-surface-card rounded-xl border p-3 flex flex-col gap-1 ${borderClass}`}>
       {/* Header */}
@@ -158,7 +54,7 @@ const LabChartCard: React.FC<{
         </span>
         <div className="flex items-center gap-1">
           {isHigh   && <span className="text-[9px] font-bold bg-vital-critical-surface text-vital-critical-fg border border-vital-critical-border px-1.5 py-0.5 rounded-full">HIGH</span>}
-          {!latest  && <span className="text-[9px] font-bold bg-surface-sunken text-ink-faint px-1.5 py-0.5 rounded-full">No data</span>}
+          {!latest && status === 'ready' && <span className="text-[9px] font-bold bg-surface-sunken text-ink-faint px-1.5 py-0.5 rounded-full">No data</span>}
         </div>
       </div>
 
@@ -169,6 +65,7 @@ const LabChartCard: React.FC<{
         </span>
         <span className="text-[10px] text-ink-faint">{param.unit}</span>
         <span className="ml-1"><TrendArrow trend={trend} /></span>
+        {latest && <span className="ml-auto text-[10px] text-ink-muted">{labWhen(latest)}</span>}
       </div>
 
       {/* Chart */}
@@ -188,7 +85,7 @@ const LabChartCard: React.FC<{
               <XAxis
                 dataKey="date"
                 tick={{ fontSize: 8, fill: 'var(--color-ink-muted)' }}
-                tickFormatter={fmtDate}
+                tickFormatter={formatDayMonth}
                 axisLine={false}
                 tickLine={false}
               />
@@ -196,7 +93,7 @@ const LabChartCard: React.FC<{
               <Tooltip
                 contentStyle={{ fontSize: 11, padding: '4px 8px', borderRadius: 8, border: '0.5px solid var(--color-line)' }}
                 formatter={(v) => [`${v} ${param.unit}`, param.name]}
-                labelFormatter={(d) => fmtDate(String(d))}
+                labelFormatter={(d, points) => labWhen((points?.[0]?.payload as LabEntry | undefined) ?? { date: String(d) })}
               />
               <Area
                 type="monotone"
@@ -213,7 +110,10 @@ const LabChartCard: React.FC<{
           <div className="h-full flex flex-col items-center justify-center gap-1 text-ink-faint">
             <Activity className="w-5 h-5" />
             <p className="text-[10px] text-ink-faint">
-              {entries.length === 0 ? 'No entries yet' : 'Need 2+ entries for chart'}
+              {entries.length > 0 ? 'Need 2+ entries for chart'
+                : status === 'loading' ? 'Loading…'
+                : status === 'failed' ? 'Not loaded'
+                : 'No entries yet'}
             </p>
           </div>
         )}
@@ -325,12 +225,17 @@ const PatientPicker: React.FC<{
 };
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
-const LabTrends: React.FC<Props> = ({ patients, onAddResult, initialPatientId = '' }) => {
+const LabTrends: React.FC<Props> = ({ patients, onAddResult, initialPatientId = '', onLoadLabs }) => {
   const { labTypesByCategory } = useConfig();
   const [selectedId, setSelectedId] = useState(initialPatientId);
   const [sheetParam, setSheetParam] = useState<LabTypeConfig | null>(null);
 
   const selectedPatient = patients.find(p => p.ipNo === selectedId);
+
+  const openIpNo = selectedPatient?.ipNo;
+  useEffect(() => {
+    if (openIpNo) onLoadLabs?.(openIpNo);
+  }, [openIpNo, onLoadLabs]);
 
   // All active lab types this hospital has configured (Admin Settings → Lab
   // Type Configuration), grouped by category — not a hardcoded list, so a
@@ -345,10 +250,8 @@ const LabTrends: React.FC<Props> = ({ patients, onAddResult, initialPatientId = 
     const results = selectedPatient?.labResults ?? [];
     const map: Record<string, LabEntry[]> = {};
     for (const param of allLabTypes) {
-      map[param.id] = results
-        .filter(r => r.type === param.name)
-        .sort((a, b) => a.date.localeCompare(b.date))
-        .map(r => ({ id: r.id, date: r.date, value: r.value }));
+      map[param.id] = resultsOf(results, param.name)
+        .map(r => ({ id: r.id, date: r.date, sampleTime: r.sampleTime, value: r.value }));
     }
     return map;
   }, [selectedPatient, allLabTypes]);
@@ -360,6 +263,7 @@ const LabTrends: React.FC<Props> = ({ patients, onAddResult, initialPatientId = 
     onAddResult(selectedPatient.ipNo, {
       id: entry.id,
       date: entry.date,
+      sampleTime: entry.sampleTime,
       type: param.name,
       value: entry.value,
     });
@@ -399,10 +303,12 @@ const LabTrends: React.FC<Props> = ({ patients, onAddResult, initialPatientId = 
             <div className="text-right shrink-0">
               <p className="text-[10px] text-white/70">{selectedPatient.ward}</p>
               <p className="text-[10px] text-white font-semibold mt-0.5">
-                {Object.values(entriesByParam).reduce((n, e) => n + e.length, 0)} entries
+                {(selectedPatient.labsStatus ?? 'ready') === 'ready' && `${Object.values(entriesByParam).reduce((n, e) => n + e.length, 0)} entries`}
               </p>
             </div>
           </div>
+
+          <LabsStatusNote patient={selectedPatient} onRetry={onLoadLabs && (() => onLoadLabs(selectedPatient.ipNo))} />
 
           {/* Chart grid, grouped by category */}
           {allLabTypes.length === 0 ? (
@@ -420,6 +326,7 @@ const LabTrends: React.FC<Props> = ({ patients, onAddResult, initialPatientId = 
                       key={param.id}
                       param={param}
                       entries={entriesByParam[param.id] ?? []}
+                      status={selectedPatient.labsStatus}
                       onAddEntry={onAddResult ? id => setSheetParam(allLabTypes.find(p => p.id === id) ?? null) : undefined}
                     />
                   ))}
@@ -431,12 +338,9 @@ const LabTrends: React.FC<Props> = ({ patients, onAddResult, initialPatientId = 
       )}
 
       {/* Add entry bottom sheet */}
-      <AddEntrySheet
-        isOpen={!!sheetParam}
-        param={sheetParam}
-        onClose={() => setSheetParam(null)}
-        onSave={handleSaveEntry}
-      />
+      {sheetParam && (
+        <AddEntrySheet param={sheetParam} onClose={() => setSheetParam(null)} onSave={handleSaveEntry} />
+      )}
     </div>
   );
 };

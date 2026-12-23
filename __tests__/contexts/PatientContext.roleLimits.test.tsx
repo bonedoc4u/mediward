@@ -41,7 +41,10 @@ vi.mock('../../services/patientService', async (importOriginal) => ({
   upsertPatient: mocks.upsertPatient,
   removePatient: mocks.removePatient,
 }));
-vi.mock('../../services/labsService', () => ({ insertLab: mocks.insertLab, deleteLab: vi.fn() }));
+vi.mock('../../services/labsService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/labsService')>()),
+  insertLab: mocks.insertLab, fetchLabsForPatients: vi.fn().mockResolvedValue({}),
+}));
 vi.mock('../../services/auditLog', () => ({ logAuditEvent: vi.fn() }));
 vi.mock('../../services/pushNotifications', () => ({
   registerServiceWorker: vi.fn().mockResolvedValue(undefined),

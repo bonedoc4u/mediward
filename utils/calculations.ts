@@ -2,6 +2,7 @@ import { Patient, LabResult, LabType, AppNotification, PatientStatus, PacStatus,
 // Note: Ward display order is now driven by ward_config.sort_order in ConfigContext.
 import { generateId } from './sanitize';
 import { localYmd } from './otSchedule';
+import { resultsOf } from '../src/features/labs/labOrder';
 
 // ─── POD Calculation ───
 // asOf lets a discharged/deceased patient's POD freeze at their dod instead of
@@ -90,12 +91,12 @@ export interface LabTrendData {
   previous: number | undefined;
   trend: 'up' | 'down' | 'equal' | 'none';
   latestDate: string | undefined;
+  /** Sample time of the latest result, when known. */
+  latestTime?: string;
 }
 
 export const getLabTrend = (labResults: LabResult[], type: LabType): LabTrendData => {
-  const filtered = labResults
-    .filter(r => r.type === type)
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  const filtered = resultsOf(labResults, type).reverse();
 
   if (filtered.length === 0) {
     return { latest: undefined, previous: undefined, trend: 'none', latestDate: undefined };
@@ -111,7 +112,7 @@ export const getLabTrend = (labResults: LabResult[], type: LabType): LabTrendDat
     else trend = 'equal';
   }
 
-  return { latest, previous, trend, latestDate: filtered[0].date };
+  return { latest, previous, trend, latestDate: filtered[0].date, latestTime: filtered[0].sampleTime };
 };
 
 // ─── Triage Priority ───
@@ -335,13 +336,15 @@ export function generateNotifications(patients: Patient[]): AppNotification[] {
     const labResults    = Array.isArray(p.labResults)    ? p.labResults    : [];
     const dailyRounds   = Array.isArray(p.dailyRounds)   ? p.dailyRounds   : [];
 
+    // "Overdue" is a claim that a result is missing: only make it when the
+    // labs were really loaded, not while loading or after a failed load.
+    const labsKnown = !p.labsStatus || p.labsStatus === 'ready';
+
     // 1. Diabetic protocol - FBS/PPBS every 2 days
     const hasDM = comorbidities.some(c => /dm|diabetes/i.test(c)) ||
                   /diabetes|dm/i.test(p.diagnosis);
-    if (hasDM) {
-      const latestFBS = labResults
-        .filter(r => r.type === 'FBS')
-        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
+    if (hasDM && labsKnown) {
+      const latestFBS = resultsOf(labResults, 'FBS').at(-1);
       if (!latestFBS || new Date(latestFBS.date) < twoDaysAgo) {
         notifications.push({
           id: generateId(),
@@ -358,10 +361,8 @@ export function generateNotifications(patients: Patient[]): AppNotification[] {
 
     // 2. Infection protocol - ESR/CRP every 3 days for open fractures
     const hasInfection = /open|infected|cellulitis|abscess|wound/i.test(p.diagnosis);
-    if (hasInfection) {
-      const latestESR = labResults
-        .filter(r => r.type === 'ESR')
-        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
+    if (hasInfection && labsKnown) {
+      const latestESR = resultsOf(labResults, 'ESR').at(-1);
       if (!latestESR || new Date(latestESR.date) < threeDaysAgo) {
         notifications.push({
           id: generateId(),

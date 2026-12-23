@@ -232,6 +232,10 @@ export interface LabResult {
   date: string;
   type: LabType;
   value: number;
+  /** Time the sample was taken, 'HH:MM' local. Missing when not known. */
+  sampleTime?: string;
+  /** When the server stored it. Missing until then. */
+  createdAt?: string;
 }
 
 /**
@@ -570,6 +574,9 @@ export interface Patient {
   dailyRounds: DailyRound[];
   investigations: Investigation[];
   labResults: LabResult[];
+  /** Whether `labResults` can be trusted to be complete. Set by usePatientLabs;
+   *  an empty list means "no results" only when this is 'ready' (or not set). */
+  labsStatus?: 'loading' | 'ready' | 'failed';
   todos: ToDoItem[];
   preOpChecklist?: PreOpChecklist;
   /** Vital signs observations — newest first. Recorded by nursing staff. */
