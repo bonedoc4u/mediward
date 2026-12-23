@@ -43,6 +43,8 @@ import { insertImaging, deleteImaging } from '../services/imagingService';
 import { saveRoundChecked, roundToRow, type RoundNoteStamp } from '../services/roundsService';
 import { insertVital } from '../services/vitalsService';
 import { enqueue, getRetryableQueue, getQueue, getDeadLetterQueue, describeOp, setQueueOwner, type QueuedOp } from '../services/syncQueue';
+import { sendAdmission } from '../src/features/admission/sendAdmission';
+import type { AdmitResult } from '../src/features/admission/admission';
 import { drainQueue, replaySimpleOp, isSimpleOp, isAuthError, isRoleRefusal } from '../services/syncReplay';
 import { can, canChangePatient, isOrdersOnlyChange, ORDER_COLUMNS, PERMISSION_DENIED_MESSAGE } from '../utils/permissions';
 import { queuePatientSave, readQueuedPatientSave } from '../services/patientSaveQueue';
@@ -97,7 +99,8 @@ interface PatientContextType {
    *  into priorSurgeries (if one exists), sets the new ones as current, clears
    *  plannedDos. No-op if the patient isn't found. */
   addSurgery: (ipNo: string, newProcedure: string, newDos: string) => void;
-  addPatient: (patient: Patient) => void;
+  /** Sends a new patient and waits for the server. Only 'saved' and 'queued' keep the patient. */
+  addPatient: (patient: Patient) => Promise<AdmitResult>;
   deletePatient: (ipNo: string) => void;
   /** Corrects a patient's IP number after the fact (e.g. a typo caught after
    *  admission). Unlike other mutations, this awaits the server result before
@@ -1006,8 +1009,11 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     updatePatient({ ...patient, ...buildSurgeryUpdate(patient, newProcedure, newDos) });
   }, [patients, updatePatient]);
 
-  const addPatient = useCallback((patient: Patient) => {
-    if (!can(userRef.current, 'patient:add')) { refuse(); return; }
+  const addPatient = useCallback(async (patient: Patient): Promise<AdmitResult> => {
+    if (!can(userRef.current, 'patient:add')) {
+      refuse();
+      return { status: 'refused', message: PERMISSION_DENIED_MESSAGE };
+    }
     const p = {
       ...patient,
       // Always stamp the current user's hospitalId so the row reaches Supabase
@@ -1018,59 +1024,37 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       diagnosis: sanitizeInput(patient.diagnosis),
       procedure: patient.procedure ? sanitizeInput(patient.procedure) : undefined,
     };
+    const result = await sendAdmission(p, user?.unit);
+    // Not saved: the form stays open and says why. The patient is not put on
+    // the list, and the activity log does not say "Admitted" (audit F2).
+    if (result.status === 'taken') return result;
+    if (result.status === 'refused') { toast.error(result.message); return result; }
+
+    // A live update may have listed the patient already, hence the filter.
+    const listed = result.status === 'saved' ? result.patient : p;
     setPatients(prev => {
-      const next = enrichPatientData([p, ...prev]);
+      const next = enrichPatientData([listed, ...prev.filter(pt => pt.ipNo !== p.ipNo)]);
       saveActiveCache(next, effectiveHospitalId);
       return next;
     });
-    upsertPatient(p)
-      .then(newVersion => {
-        applyServerVersion(p.ipNo, newVersion);
-        toast.success(`${p.name} admitted to Bed ${p.bed}`);
-        hapticSuccess();
-      })
-      .catch(err => {
-        console.error('[Patients] addPatient failed:', err);
-        if (isRoleRefusal(err)) {
-          revertAfterRefusal(p.ipNo);
-          return;
-        }
-        if (isAuthError(err)) {
-          setSessionExpired(true);
-          // Still enqueue so the record is not lost — the queue replay will use the
-          // fresh session after the user logs back in.
-          enqueue('upsert_patient', p);
-          toast.error('Session expired — log in again. Patient saved locally and will sync after login.');
-          return;
-        }
-        // Duplicate-key: the patient already exists in the DB (first insert reached the
-        // server before an auth error was returned, or the user re-entered a known IP).
-        // Remove the ghost optimistic entry and show the real DB record instead.
-        if (err instanceof Error && (err.message.includes('duplicate key') || err.message.includes('unique constraint'))) {
-          setPatients(prev => prev.filter(pt => pt.ipNo !== p.ipNo));
-          fetchPatientById(p.ipNo, p.hospitalId ?? undefined)
-            .then(existing => {
-              if (existing) {
-                setPatients(prev => {
-                  if (prev.some(pt => pt.ipNo === existing.ipNo)) return prev;
-                  return enrichPatientData([existing, ...prev]);
-                });
-                toast.info(`IP ${p.ipNo} is already in the system — showing existing record. Use the edit (✏️) button if you need to update it.`);
-              }
-            })
-            .catch(() => {
-              toast.warning(`IP ${p.ipNo} already exists — check the ward list for the existing record.`);
-            });
-          return;
-        }
-        enqueue('upsert_patient', p);
+    if (result.status === 'queued') {
+      enqueue('upsert_patient', p);
+      if (result.reason === 'auth') {
+        setSessionExpired(true);
+        toast.error('Session expired — log in again. Patient saved locally and will sync after login.');
+      } else {
         toast.warning('Saved locally — will sync when online.');
-      });
+      }
+      return result;
+    }
+    toast.success(`${p.name} admitted to Bed ${p.bed}`);
+    hapticSuccess();
     if (user) {
       logAuditEvent(user.id, user.name, 'CREATE', 'patient', p.ipNo,
         `Admitted: ${p.name} to Bed ${p.bed}`);
     }
-  }, [user, applyServerVersion, refuse, revertAfterRefusal]);
+    return result;
+  }, [user, refuse, effectiveHospitalId]);
 
   const deletePatient = useCallback((ipNo: string) => {
     if (!can(userRef.current, 'patient:delete')) { refuse(); return; }

@@ -50,6 +50,7 @@ const AdminSettings = lazy(() => import('./components/AdminSettings'));
 const StatusPage = lazy(() => import('./components/StatusPage'));
 const AdmissionList = lazy(() => import('./components/AdmissionList'));
 import OfflineBanner from './components/OfflineBanner';
+import type { AdmitResult } from './src/features/admission/admission';
 import OtherUsersPendingNotice from './src/features/sync/OtherUsersPendingNotice';
 import { NetworkBanner } from './components/NetworkBanner';
 import PwaInstallBanner from './components/PwaInstallBanner';
@@ -341,14 +342,23 @@ const App: React.FC = () => {
   // that date rather than today.
   const [addModalDoa, setAddModalDoa] = useState<string | undefined>();
 
-  const handleSavePatient = useCallback((patient: Patient) => {
+  // While a new patient is being sent the form must stay: if the IP number turns
+  // out to be used, everything typed is still there (audit F2). This also covers
+  // the Android back button.
+  const admittingRef = useRef(false);
+  const closePatientModal = useCallback(() => {
+    if (!admittingRef.current) setIsAddPatientModalOpen(false);
+  }, []);
+
+  const handleSavePatient = useCallback((patient: Patient): void | Promise<AdmitResult> => {
     if (editingPatient) {
       updatePatient(patient);
       setEditingPatient(null);
-    } else {
-      addPatient(patient);
+      setIsAddPatientModalOpen(false);
+      return undefined;
     }
-    setIsAddPatientModalOpen(false);
+    admittingRef.current = true;
+    return addPatient(patient).finally(() => { admittingRef.current = false; });
   }, [editingPatient, updatePatient, addPatient]);
 
   const openAddModal = useCallback((source?: AdmissionSource, doa?: string) => {
@@ -434,7 +444,7 @@ const App: React.FC = () => {
         return;
       }
       if (isAddPatientModalOpen) {
-        setIsAddPatientModalOpen(false);
+        closePatientModal();
         return;
       }
       if (isPatientSheetOpen) {
@@ -946,7 +956,7 @@ const App: React.FC = () => {
       <Suspense fallback={null}>
         <AddPatientModal
           isOpen={isAddPatientModalOpen}
-          onClose={() => setIsAddPatientModalOpen(false)}
+          onClose={closePatientModal}
           onSave={handleSavePatient}
           initialData={editingPatient}
           defaultAdmissionSource={editingPatient ? undefined : addModalSource}
