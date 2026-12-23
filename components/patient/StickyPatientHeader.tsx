@@ -9,6 +9,7 @@
  */
 import React, { useLayoutEffect, useState } from 'react';
 import { Patient } from '../../types';
+import AllergyStatus from '../../src/features/patient/AllergyStatus';
 
 interface Props {
   patient: Patient;
@@ -60,11 +61,7 @@ const StickyPatientHeader: React.FC<Props> = ({ patient, statusLabel, statusColo
         {patient.age}y · {patient.gender} · IP {patient.ipNo} · {patient.diagnosis}
       </p>
       {/* Allergies stay with the identity for the whole scroll. */}
-      {(patient.drugAllergies ?? []).some(a => a.trim()) && (
-        <p className="text-xs font-bold text-vital-critical-fg truncate">
-          Allergy: {(patient.drugAllergies ?? []).map(a => a.trim()).filter(Boolean).join(', ')}
-        </p>
-      )}
+      <AllergyStatus patient={patient} truncate className="text-xs" />
     </div>
     {statusLabel && (
       <span className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${statusColor.bg} ${statusColor.text}`}>

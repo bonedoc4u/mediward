@@ -7,6 +7,7 @@
  *   - `edit`  : the controlled inputs (bound to the parent's draft)
  *   - `onSave`: validate + persist; return an error string to keep the form
  *               open, or null on success (the card then closes edit mode).
+ *   - `onEdit`  : editing starts; load the draft from the current record.
  *   - `onCancel`: reset the parent's draft.
  *
  * The pencil is shown only when `canEdit` is true (the caller passes
@@ -25,10 +26,11 @@ interface Props {
   edit: React.ReactNode;
   /** Validate + persist. Return an error message to keep editing, or null on success. */
   onSave: () => string | null;
+  onEdit?: () => void;
   onCancel?: () => void;
 }
 
-const EditableSectionCard: React.FC<Props> = ({ title, icon, canEdit, view, edit, onSave, onCancel }) => {
+const EditableSectionCard: React.FC<Props> = ({ title, icon, canEdit, view, edit, onSave, onEdit, onCancel }) => {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,7 +55,7 @@ const EditableSectionCard: React.FC<Props> = ({ title, icon, canEdit, view, edit
         </p>
         {canEdit && !editing && (
           <button
-            onClick={() => setEditing(true)}
+            onClick={() => { onEdit?.(); setEditing(true); }}
             aria-label={`Edit ${title}`}
             className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-ink-faint hover:text-accent-fg hover:bg-accent-soft transition-colors"
           >

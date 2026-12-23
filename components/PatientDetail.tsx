@@ -12,7 +12,7 @@ import {
   Send, ChevronDown, ChevronLeft, ChevronRight, Home, ArrowRightLeft, Pencil, Plus, Leaf,
 } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
-import AllergyLine from '../src/features/rounds/AllergyLine';
+import AllergyStatus from '../src/features/patient/AllergyStatus';
 import TrendArrow from '../src/features/labs/TrendArrow';
 import LabsStatusNote from '../src/features/labs/LabsStatusNote';
 import { labWhen } from '../src/features/labs/labOrder';
@@ -311,11 +311,7 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
       <div ref={heroSentinelRef} className="h-0" aria-hidden="true" />
 
       {/* ─── ALLERGIES — first thing under the patient's identity ──────── */}
-      {(patient.drugAllergies ?? []).some(a => a.trim()) && (
-        <div className="mb-3 rounded-card overflow-hidden border border-vital-critical-border">
-          <AllergyLine allergies={patient.drugAllergies} />
-        </div>
-      )}
+      <AllergyStatus patient={patient} variant="banner" className="mb-3 rounded-card border" />
 
       {/* ─── DIAGNOSIS + PROCEDURE CARD ────────────────────────────────── */}
       <div className="bg-surface-card rounded-2xl shadow-sm border border-line overflow-hidden mb-3">
@@ -613,7 +609,7 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
         <div className="bg-surface-card rounded-b-2xl shadow-sm border border-t-0 border-line p-5">
           <ErrorBoundary fallbackMessage="Medication chart failed to load.">
             <Suspense fallback={<div className="text-center py-8 text-ink-faint text-sm">Loading…</div>}>
-              <WriteArea permission="charting:write"><MedicationChart patientIpNo={patient.ipNo} hospitalId={user?.hospitalId ?? ''} drugAllergies={patient.drugAllergies ?? []} /></WriteArea>
+              <WriteArea permission="charting:write"><MedicationChart patientIpNo={patient.ipNo} hospitalId={user?.hospitalId ?? ''} allergyRecord={patient} /></WriteArea>
             </Suspense>
           </ErrorBoundary>
         </div>

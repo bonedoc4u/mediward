@@ -558,6 +558,8 @@ export interface Patient {
   comorbidities: string[];
   /** Known drug allergies — used as a safety gate in the MAR. e.g. ["Penicillin", "NSAIDs"] */
   drugAllergies?: string[];
+  /** Someone asked and no drug allergy is known. Unset or false with an empty list: not recorded. */
+  noKnownAllergies?: boolean;
   doa: string;
   procedure?: string;
   dos?: string;

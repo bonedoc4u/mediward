@@ -87,6 +87,7 @@ describe('AddPatientModal — only the last step can submit', () => {
   it('step 3 still asks for consent before admitting', () => {
     renderOnStep2();
     act(() => { fireEvent.click(screen.getByRole('button', { name: /next/i })); });
+    act(() => { fireEvent.click(screen.getByRole('radio', { name: 'Not asked yet' })); });
     act(() => { fireEvent.click(screen.getByRole('button', { name: /admit patient/i })); });
 
     expect(screen.getByText('Patient Data Consent')).toBeTruthy();

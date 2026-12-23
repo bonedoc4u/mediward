@@ -119,9 +119,9 @@ describe('StickyPatientHeader (the identity bar)', () => {
     expect(screen.getByText('Patient A')).toBeInTheDocument();
   });
 
-  it('has no allergy line when there are none', () => {
+  it('a blank entry is not an allergy', () => {
     render(<StickyPatientHeader patient={{ ...patient, drugAllergies: [' '] }} statusLabel="Fit" statusColor={status} visible />);
-    expect(screen.queryByText(/Allergy/)).not.toBeInTheDocument();
+    expect(screen.getByText('Allergies not recorded')).toBeInTheDocument();
   });
 
   // On a phone the full page scrolls on the window, so a sticky bar scrolled away.

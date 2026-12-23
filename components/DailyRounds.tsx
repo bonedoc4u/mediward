@@ -10,6 +10,7 @@ import { CheckSquare, Plus, Trash2, Calendar, Share2, FileDown, ChevronLeft, Che
 import { jsPDF } from 'jspdf';
 import { localYmd, todayYmd } from '../utils/dates';
 import { carryOverLabel } from '../utils/todoCarryOver';
+import AllergyStatus from '../src/features/patient/AllergyStatus';
 
 interface Props {
   patients: Patient[];
@@ -90,6 +91,8 @@ const PatientRoundCard = memo(({
           </span>
         </div>
       </div>
+
+      <AllergyStatus patient={patient} variant="banner" />
 
       <div className="p-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Left: Clinical summary */}

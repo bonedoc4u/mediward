@@ -13,6 +13,7 @@ import { AlertTriangle, X, Calendar, Activity, CheckSquare, ClipboardList } from
 import { Patient } from '../types';
 import { getStatusColor } from '../utils/calculations';
 import { compareLabs } from '../src/features/labs/labOrder';
+import AllergyStatus from '../src/features/patient/AllergyStatus';
 
 interface Props {
   patient: Patient;
@@ -107,12 +108,7 @@ const EmergencyPatientView: React.FC<Props> = ({ patient, reason, onClose }) => 
             </div>
           )}
 
-          {patient.drugAllergies && patient.drugAllergies.length > 0 && (
-            <div className="bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
-              <p className="text-xs font-bold text-rose-700 uppercase tracking-wide">Drug Allergies</p>
-              <p className="text-rose-800 text-sm mt-0.5">{patient.drugAllergies.join(', ')}</p>
-            </div>
-          )}
+          <AllergyStatus patient={patient} variant="banner" className="rounded-lg border" />
 
           {latestRound && (
             <div>

@@ -2,21 +2,25 @@ import React, { useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { GitMerge, Save, RefreshCw, X } from 'lucide-react';
 import { ConcurrentEditConflict } from '../contexts/PatientContext';
+import { allergyText } from '../src/features/patient/allergyAnswer';
 
 interface Props {
   conflict: ConcurrentEditConflict;
   onResolve: (choice: 'local' | 'remote') => void;
 }
 
-/** Fields shown in the diff — label + accessor */
-const DIFF_FIELDS: Array<{ label: string; key: keyof ConcurrentEditConflict['localPatient'] }> = [
-  { label: 'Bed',       key: 'bed'           },
-  { label: 'Ward',      key: 'ward'          },
-  { label: 'Diagnosis', key: 'diagnosis'     },
-  { label: 'Status',    key: 'patientStatus' },
-  { label: 'PAC',       key: 'pacStatus'     },
-  { label: 'Procedure', key: 'procedure'     },
-  { label: 'DOS',       key: 'dos'           },
+type PatientVersion = ConcurrentEditConflict['localPatient'];
+
+/** Fields shown in the diff — label + the text to show */
+const DIFF_FIELDS: Array<{ label: string; text: (p: PatientVersion) => string }> = [
+  { label: 'Allergies', text: allergyText },
+  { label: 'Bed',       text: p => p.bed ?? '' },
+  { label: 'Ward',      text: p => p.ward ?? '' },
+  { label: 'Diagnosis', text: p => p.diagnosis ?? '' },
+  { label: 'Status',    text: p => p.patientStatus ?? '' },
+  { label: 'PAC',       text: p => p.pacStatus ?? '' },
+  { label: 'Procedure', text: p => p.procedure ?? '' },
+  { label: 'DOS',       text: p => p.dos ?? '' },
 ];
 
 const ConcurrentEditModal: React.FC<Props> = ({ conflict, onResolve }) => {
@@ -24,7 +28,7 @@ const ConcurrentEditModal: React.FC<Props> = ({ conflict, onResolve }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
 
   const changedFields = DIFF_FIELDS.filter(
-    f => String(localPatient[f.key] ?? '') !== String(remotePatient[f.key] ?? ''),
+    f => f.text(localPatient) !== f.text(remotePatient),
   );
 
   // Focus trap: Tab/Shift-Tab stays inside dialog; Escape → keep server version
@@ -112,17 +116,17 @@ const ConcurrentEditModal: React.FC<Props> = ({ conflict, onResolve }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {changedFields.map(({ label, key }) => (
-                  <tr key={key}>
+                {changedFields.map(({ label, text }) => (
+                  <tr key={label}>
                     <td className="py-1.5 font-medium text-slate-500 pr-2">{label}</td>
                     <td className="py-1.5 pr-2">
                       <span className="px-1.5 py-0.5 bg-amber-50 text-amber-800 rounded text-xs font-mono">
-                        {String(localPatient[key] ?? '—')}
+                        {text(localPatient) || '—'}
                       </span>
                     </td>
                     <td className="py-1.5">
                       <span className="px-1.5 py-0.5 bg-blue-50 text-blue-800 rounded text-xs font-mono">
-                        {String(remotePatient[key] ?? '—')}
+                        {text(remotePatient) || '—'}
                       </span>
                     </td>
                   </tr>

@@ -115,7 +115,11 @@ test('2 · admit new patient → it is saved and can be opened', async ({ page }
   await expect(form.getByText(/Drug Allergies/)).toBeVisible({ timeout: 5_000 });
   await expect(page.getByRole('dialog', { name: 'Patient Data Consent' })).toHaveCount(0);
 
-  // Step 3 — admit, then record consent (DPDP gate).
+  // Step 3 — the allergy question must be answered, then admit and record
+  // consent (DPDP gate).
+  await form.getByRole('button', { name: /admit patient/i }).click();
+  await expect(form.getByText(/choose an answer for drug allergies/i)).toBeVisible();
+  await form.getByRole('radio', { name: 'No known allergies' }).check();
   await form.getByRole('button', { name: /admit patient/i }).click();
   await page.getByRole('button', { name: /consent obtained/i }).click();
   await expect(form).toBeHidden({ timeout: 15_000 });

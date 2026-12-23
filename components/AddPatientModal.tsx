@@ -14,6 +14,9 @@ import { todayYmd } from '../utils/dates';
 import { pacStage, reconcilePlannedDos, wardOptionsForPatient } from '../utils/calculations';
 import { pacStatusBlock, withPacStatus } from '../src/features/pac/pacRules';
 import AllergyField from '../src/features/patient/AllergyField';
+import {
+  UNANSWERED, allergyDraftError, allergyFields, draftFrom, restoreAllergyDraft, type AllergyDraft,
+} from '../src/features/patient/allergyAnswer';
 import { withTyped } from '../src/features/patient/withTyped';
 
 interface Props {
@@ -303,18 +306,12 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
   });
   const [customComorbidity, setCustomComorbidity] = useState('');
 
-  const [drugAllergies, setDrugAllergies] = useState<string[]>(() => {
-    if (initialData?.drugAllergies) return initialData.drugAllergies;
+  const [allergy, setAllergy] = useState<AllergyDraft>(() => {
+    if (initialData) return draftFrom(initialData);
     try {
-      const saved = sessionStorage.getItem(STEP_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.drugAllergies) return parsed.drugAllergies;
-      }
-    } catch { /* ignore */ }
-    return [];
+      return restoreAllergyDraft(JSON.parse(sessionStorage.getItem(STEP_KEY) ?? '{}'));
+    } catch { return UNANSWERED; }
   });
-  const [customAllergyInput, setCustomAllergyInput] = useState('');
 
   useEffect(() => {
     // isOpen guard + dep: when the modal closes, this effect's cleanup cancels
@@ -326,14 +323,14 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
       const timer = setTimeout(() => {
         try {
           sessionStorage.setItem(STEP_KEY, JSON.stringify({
-            step, formData, selectedComorbidities, drugAllergies, customComorbidity, customAllergyInput,
+            step, formData, selectedComorbidities, customComorbidity, allergy,
           }));
         } catch { /* ignore */ }
       }, 500);
       return () => clearTimeout(timer);
     }
     return undefined;
-  }, [formData, step, selectedComorbidities, drugAllergies, customComorbidity, customAllergyInput, initialData, isOpen]);
+  }, [formData, step, selectedComorbidities, customComorbidity, allergy, initialData, isOpen]);
 
   // ── Scan Slip (OCR) ──────────────────────────────────────────────────────────
   const scanInputRef = useRef<HTMLInputElement>(null);
@@ -523,7 +520,6 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
     // Text left in these boxes is saved too, so it must never carry over to
     // the next patient.
     setCustomComorbidity('');
-    setCustomAllergyInput('');
 
     if (isOpen && initialData) {
       setFormData({
@@ -545,7 +541,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
         admissionSource: initialData.admissionSource ?? '',
       });
       setSelectedComorbidities(initialData.comorbidities || []);
-      setDrugAllergies(initialData.drugAllergies ?? []);
+      setAllergy(draftFrom(initialData));
     } else if (isOpen && !initialData) {
       try {
         const saved = sessionStorage.getItem(STEP_KEY);
@@ -566,9 +562,8 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
             };
             setFormData(restoredForm);
             if (parsed.selectedComorbidities) setSelectedComorbidities(parsed.selectedComorbidities);
-            if (parsed.drugAllergies) setDrugAllergies(parsed.drugAllergies);
+            setAllergy(restoreAllergyDraft(parsed));
             if (parsed.customComorbidity) setCustomComorbidity(parsed.customComorbidity);
-            if (parsed.customAllergyInput) setCustomAllergyInput(parsed.customAllergyInput);
             const n = parsed.step ? parseInt(String(parsed.step), 10) : 1;
             setStepRaw(n >= 1 && n <= 3 ? n : 1);
             return;
@@ -594,7 +589,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
         admissionSource: defaultAdmissionSource ?? '',
       });
       setSelectedComorbidities([]);
-      setDrugAllergies([]);
+      setAllergy(UNANSWERED);
     }
     setStepRaw(1);
     setStepError(null);
@@ -628,6 +623,9 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
     // however the submit was triggered — step 3 holds drug allergies.
     if (step < 3) return;
     if (isSubmitting) return;
+    const allergyError = allergyDraftError(allergy);
+    if (allergyError) { setStepError(allergyError); return; }
+    setStepError(null);
     if (!initialData && !showConsent) {
       setShowConsent(true);
       return;
@@ -651,7 +649,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
       modeOfInjury: formData.modeOfInjury || undefined,
       admissionSource: (formData.admissionSource as Patient['admissionSource']) || undefined,
       comorbidities: withTyped(selectedComorbidities, customComorbidity),
-      drugAllergies: withTyped(drugAllergies, customAllergyInput),
+      ...allergyFields(allergy),
       doa: formData.doa,
       procedure: formData.procedure,
       dos: newDos,
@@ -698,7 +696,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
       modeOfInjury: formData.modeOfInjury || undefined,
       admissionSource: (formData.admissionSource as Patient['admissionSource']) || undefined,
       comorbidities: withTyped(selectedComorbidities, customComorbidity),
-      drugAllergies: withTyped(drugAllergies, customAllergyInput),
+      ...allergyFields(allergy),
       doa: formData.doa,
       procedure: formData.procedure,
       dos: formData.dos || undefined,
@@ -1191,12 +1189,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
           {/* ── Step 3: Status & Plan ── */}
           {step === 3 && (
             <div className="space-y-4">
-              <AllergyField
-                allergies={drugAllergies}
-                onAllergies={setDrugAllergies}
-                typed={customAllergyInput}
-                onTyped={setCustomAllergyInput}
-              />
+              <AllergyField value={allergy} onChange={v => { setAllergy(v); setStepError(null); }} />
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
@@ -1295,7 +1288,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
               )}
             </div>
             {stepError && (
-              <p className="text-xs text-red-600 mt-1">{stepError}</p>
+              <p role="alert" className="text-sm font-semibold text-vital-critical-fg mt-1">{stepError}</p>
             )}
           </div>
         </form>

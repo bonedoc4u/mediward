@@ -5,6 +5,7 @@
  * Labs and imaging are read via JOIN, written via their own normalized services.
  */
 
+import { allergyAnswer } from '../src/features/patient/allergyAnswer';
 import { supabase } from '../lib/supabase';
 import { LAB_COLUMNS, rowToLab, type LabRowRead } from './labsService';
 import type { PatientChange } from '../utils/permissions';
@@ -69,6 +70,7 @@ interface PatientRow {
   procedure: string | null;
   comorbidities: string[];
   drug_allergies: string[] | null;
+  no_known_allergies?: boolean | null;
   doa: string;
   dos: string | null;
   planned_dos: string | null;
@@ -190,6 +192,7 @@ function rowToPatient(row: PatientRow): Patient {
     procedure:        row.procedure        ?? undefined,
     comorbidities:    Array.isArray(row.comorbidities)   ? row.comorbidities   : [],
     drugAllergies:    Array.isArray(row.drug_allergies)  ? row.drug_allergies  : [],
+    noKnownAllergies: row.no_known_allergies === true,
     doa:              row.doa,
     dos:              row.dos              ?? undefined,
     plannedDos:       row.planned_dos      ?? undefined,
@@ -254,6 +257,7 @@ export function patientToRow(patient: Patient) {
     procedure:         patient.procedure        ?? null,
     comorbidities:     patient.comorbidities,
     drug_allergies:    patient.drugAllergies   ?? [],
+    no_known_allergies: allergyAnswer(patient) === 'none',
     doa:               patient.doa,
     dos:               patient.dos              ?? null,
     planned_dos:       patient.plannedDos       ?? null,
@@ -322,7 +326,7 @@ function rowForSave(patient: Patient, onlyColumns?: readonly string[]): Partial<
 export const PATIENT_LIST_SELECT = [
   'ip_no', 'hospital_id', 'abha_id', 'name', 'mobile', 'age', 'gender', 'ward', 'bed', 'unit',
   'specialty', 'specialty_data',
-  'diagnosis', 'mode_of_injury', 'procedure', 'comorbidities', 'drug_allergies', 'doa', 'dos', 'planned_dos', 'dod', 'pod', 'prior_surgeries', 'fractures', 'admission_source',
+  'diagnosis', 'mode_of_injury', 'procedure', 'comorbidities', 'drug_allergies', 'no_known_allergies', 'doa', 'dos', 'planned_dos', 'dod', 'pod', 'prior_surgeries', 'fractures', 'admission_source',
   'pac_status', 'patient_status', 'todos', 'pac_checklist', 'pac_flow', 'pre_op_checklist',
   'management',
   'discharge_summary', 'dama_summary', 'death_summary', 'created_at', 'updated_at', 'version', 'consent_given_at', 'consent_version',
@@ -334,7 +338,7 @@ export const PATIENT_LIST_SELECT = [
 export const PATIENT_SELECT = [
   'ip_no', 'hospital_id', 'abha_id', 'name', 'mobile', 'age', 'gender', 'ward', 'bed', 'unit',
   'specialty', 'specialty_data',
-  'diagnosis', 'mode_of_injury', 'procedure', 'comorbidities', 'drug_allergies', 'doa', 'dos', 'planned_dos', 'dod', 'pod', 'prior_surgeries', 'fractures', 'admission_source',
+  'diagnosis', 'mode_of_injury', 'procedure', 'comorbidities', 'drug_allergies', 'no_known_allergies', 'doa', 'dos', 'planned_dos', 'dod', 'pod', 'prior_surgeries', 'fractures', 'admission_source',
   'pac_status', 'patient_status', 'todos', 'pac_checklist', 'pac_flow', 'pre_op_checklist',
   'management',
   'discharge_summary', 'dama_summary', 'death_summary', 'created_at', 'updated_at', 'version', 'consent_given_at', 'consent_version',

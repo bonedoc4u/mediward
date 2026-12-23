@@ -1,7 +1,7 @@
 /**
  * ComorbiditiesSection.tsx — inline-editable comorbidities and drug allergies.
  * Comorbidities offer the same preset quick-pick as the add-patient form
- * (useComorbidityPresets); allergies are free-text. Chips store the full name
+ * (useComorbidityPresets); allergies use its three-way question. Chips store the full name
  * and display the short label. Saves go through PatientContext.updatePatient
  * (audited, sanitized, offline-safe).
  */
@@ -11,6 +11,11 @@ import { Patient, ComorbidityEntry } from '../../types';
 import { useComorbidityPresets } from '../../hooks/useComorbidityPresets';
 import EditableSectionCard from './EditableSectionCard';
 import { withTyped } from '../../src/features/patient/withTyped';
+import AllergyField from '../../src/features/patient/AllergyField';
+import AllergyStatus from '../../src/features/patient/AllergyStatus';
+import {
+  allergyDraftError, allergyFields, allergyText, draftFrom, type AllergyDraft,
+} from '../../src/features/patient/allergyAnswer';
 
 interface Props {
   patient: Patient;
@@ -21,38 +26,37 @@ interface Props {
 const ComorbiditiesSection: React.FC<Props> = ({ patient, canEdit, onUpdate }) => {
   const { comorbidityMap } = useComorbidityPresets();
   const [comorbidities, setComorbidities] = useState<string[]>(patient.comorbidities);
-  const [allergies, setAllergies] = useState<string[]>(patient.drugAllergies ?? []);
-  // Text still in the boxes. Kept here, not in ChipEditor, so Save includes it.
+  // Text still in the box. Kept here, not in ChipEditor, so Save includes it.
   const [comorbidityText, setComorbidityText] = useState('');
-  const [allergyText, setAllergyText] = useState('');
+  const [allergy, setAllergy] = useState<AllergyDraft>(() => draftFrom(patient));
+  // The allergies as they were when editing started.
+  const [startedFrom, setStartedFrom] = useState(() => allergyText(patient));
 
-  const reset = (nextComorbidities: string[], nextAllergies: string[]) => {
-    setComorbidities(nextComorbidities);
-    setAllergies(nextAllergies);
+  const reset = () => {
+    setComorbidities(patient.comorbidities);
     setComorbidityText('');
-    setAllergyText('');
+    setAllergy(draftFrom(patient));
+    setStartedFrom(allergyText(patient));
   };
 
-  useEffect(() => {
-    reset(patient.comorbidities, patient.drugAllergies ?? []);
-  }, [patient.ipNo]);
+  useEffect(reset, [patient.ipNo]);
 
   const handleSave = (): string | null => {
-    const nextComorbidities = withTyped(comorbidities, comorbidityText);
-    const nextAllergies = withTyped(allergies, allergyText);
+    // A live update can bring a colleague's change while this form is open.
+    if (allergyText(patient) !== startedFrom) {
+      return `Someone else changed the allergies while you were editing. Now: "${allergyText(patient)}". Cancel, then edit again.`;
+    }
+    const error = allergyDraftError(allergy);
+    if (error) return error;
     onUpdate({
       ...patient,
-      comorbidities: nextComorbidities,
-      drugAllergies: nextAllergies.length ? nextAllergies : undefined,
+      comorbidities: withTyped(comorbidities, comorbidityText),
+      ...allergyFields(allergy),
     });
-    reset(nextComorbidities, nextAllergies);
     return null;
   };
 
-  const handleCancel = () => reset(patient.comorbidities, patient.drugAllergies ?? []);
-
   const shortOf = (item: string) => comorbidityMap.find(e => e.full === item)?.short ?? item;
-  const hasContent = patient.comorbidities.length > 0 || (patient.drugAllergies?.length ?? 0) > 0;
 
   return (
     <EditableSectionCard
@@ -60,25 +64,20 @@ const ComorbiditiesSection: React.FC<Props> = ({ patient, canEdit, onUpdate }) =
       icon={<HeartPulse className="w-3.5 h-3.5" />}
       canEdit={canEdit}
       onSave={handleSave}
-      onCancel={handleCancel}
+      onEdit={reset}
+      onCancel={reset}
       view={
-        hasContent ? (
-          <div className="space-y-2">
-            {patient.comorbidities.length > 0 && (
-              <ChipRow label="Comorbidities" items={patient.comorbidities} tone="slate" labelOf={shortOf} />
-            )}
-            {(patient.drugAllergies?.length ?? 0) > 0 && (
-              <ChipRow label="Drug allergies" items={patient.drugAllergies!} tone="red" />
-            )}
-          </div>
-        ) : (
-          <p className="text-sm text-ink-faint italic">None recorded</p>
-        )
+        <div className="space-y-2">
+          {patient.comorbidities.length > 0
+            ? <ChipRow label="Comorbidities" items={patient.comorbidities} labelOf={shortOf} />
+            : <p className="text-sm text-ink-muted">No comorbidities recorded</p>}
+          <AllergyStatus patient={patient} className="text-sm" />
+        </div>
       }
       edit={
         <div className="space-y-3">
-          <ChipEditor label="Comorbidities" items={comorbidities} onChange={setComorbidities} text={comorbidityText} onText={setComorbidityText} tone="slate" placeholder="Add custom comorbidity…" presets={comorbidityMap} />
-          <ChipEditor label="Drug allergies" items={allergies} onChange={setAllergies} text={allergyText} onText={setAllergyText} tone="red" placeholder="Add drug allergy…" />
+          <ChipEditor label="Comorbidities" items={comorbidities} onChange={setComorbidities} text={comorbidityText} onText={setComorbidityText} placeholder="Add custom comorbidity…" presets={comorbidityMap} />
+          <AllergyField value={allergy} onChange={setAllergy} />
         </div>
       }
     />
@@ -86,17 +85,14 @@ const ComorbiditiesSection: React.FC<Props> = ({ patient, canEdit, onUpdate }) =
 };
 
 // ── Read-only chip row ──
-const TONE = {
-  slate: 'bg-surface-sunken text-ink',
-  red: 'bg-vital-critical-surface text-vital-critical-fg border border-vital-critical-border',
-} as const;
+const CHIP = 'bg-surface-sunken text-ink';
 
-const ChipRow: React.FC<{ label: string; items: string[]; tone: keyof typeof TONE; labelOf?: (item: string) => string }> = ({ label, items, tone, labelOf }) => (
+const ChipRow: React.FC<{ label: string; items: string[]; labelOf?: (item: string) => string }> = ({ label, items, labelOf }) => (
   <div>
     <p className="text-[10px] font-semibold uppercase tracking-wide text-ink-faint mb-1">{label}</p>
     <div className="flex flex-wrap gap-1.5">
       {items.map(c => (
-        <span key={c} title={c} className={`px-2.5 py-1 rounded-lg text-xs font-medium ${TONE[tone]}`}>{labelOf ? labelOf(c) : c}</span>
+        <span key={c} title={c} className={`px-2.5 py-1 rounded-lg text-xs font-medium ${CHIP}`}>{labelOf ? labelOf(c) : c}</span>
       ))}
     </div>
   </div>
@@ -109,10 +105,9 @@ const ChipEditor: React.FC<{
   onChange: (items: string[]) => void;
   text: string;
   onText: (text: string) => void;
-  tone: keyof typeof TONE;
   placeholder: string;
   presets?: ComorbidityEntry[];
-}> = ({ label, items, onChange, text, onText, tone, placeholder, presets }) => {
+}> = ({ label, items, onChange, text, onText, placeholder, presets }) => {
   const addTyped = () => {
     onChange(withTyped(items, text));
     onText('');
@@ -129,7 +124,7 @@ const ChipEditor: React.FC<{
       {items.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-1.5">
           {items.map(c => (
-            <span key={c} title={c} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium ${TONE[tone]}`}>
+            <span key={c} title={c} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium ${CHIP}`}>
               {shortOf(c)}
               <button onClick={() => onChange(items.filter(i => i !== c))} aria-label={`Remove ${c}`} className="hover:text-vital-critical-fg">
                 <X className="w-3 h-3" />

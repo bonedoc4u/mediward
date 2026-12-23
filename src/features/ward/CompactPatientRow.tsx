@@ -7,10 +7,11 @@
  * is one tap away in the record. Full cards (PatientCard) remain the default.
  */
 import React from 'react';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { Patient, PatientStatus } from '../../../types';
 import { calculatePOD } from '../../../utils/calculations';
 import { findTodayRound, timeLabel } from '../rounds/roundNotes';
+import AllergyStatus from '../patient/AllergyStatus';
 
 interface Props {
   patient: Patient;
@@ -33,7 +34,6 @@ function statusWord(status: Patient['patientStatus']): string | null {
 const CompactPatientRow: React.FC<Props> = ({ patient, today, highlighted, onOpen }) => {
   const pod = calculatePOD(patient.dos, patient.dod ?? today);
   const isCritical = patient.patientStatus === PatientStatus.Critical;
-  const allergies = (patient.drugAllergies ?? []).map(a => a.trim()).filter(Boolean);
   const todayRound = findTodayRound(patient.dailyRounds, today);
   const roundedAt = timeLabel(todayRound?.roundNoteAt);
   const status = statusWord(patient.patientStatus);
@@ -53,12 +53,7 @@ const CompactPatientRow: React.FC<Props> = ({ patient, today, highlighted, onOpe
           {pod !== undefined && <span className="shrink-0 text-xs font-semibold text-ink-muted font-mono">POD {pod}</span>}
         </span>
         <span className="block truncate text-sm text-ink">{patient.diagnosis}</span>
-        {allergies.length > 0 && (
-          <span role="note" className="flex items-center gap-1 text-xs font-bold text-vital-critical-fg min-w-0">
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">Allergy: {allergies.join(', ')}</span>
-          </span>
-        )}
+        <AllergyStatus patient={patient} truncate className="text-xs" />
       </span>
       <span className="shrink-0 flex flex-col items-end gap-1 text-xs font-semibold">
         {status && (

@@ -16,6 +16,7 @@
  *  - conflict    someone else really changed the record: let the user choose.
  */
 import type { Patient } from '../types';
+import { wouldLoseAllergy } from '../src/features/patient/allergyAnswer';
 
 /** Fields where a difference means a real clash between two people's edits. */
 export const MEANINGFUL_PATIENT_KEYS = [
@@ -46,10 +47,12 @@ export async function resolveSaveConflict(
     return { kind: 'unreachable' };
   }
   if (!remote) return { kind: 'gone' };
-  const realDiff = !onlyColumns && MEANINGFUL_PATIENT_KEYS.some(
+  // An allergy added elsewhere must never be erased silently. The other way
+  // round (this save adds one) is not a clash: holding it back would hide it.
+  const realDiff = !onlyColumns && (wouldLoseAllergy(local, remote) || MEANINGFUL_PATIENT_KEYS.some(
     k => String((local as unknown as Record<string, unknown>)[k] ?? '') !==
          String((remote as unknown as Record<string, unknown>)[k] ?? ''),
-  );
+  ));
   return realDiff ? { kind: 'conflict', remote } : { kind: 'retry', remote };
 }
 

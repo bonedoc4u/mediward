@@ -78,10 +78,10 @@ describe('Round Mode — reading', () => {
     expect(screen.getByRole('note')).toHaveTextContent('Allergy: Penicillin, NSAIDs');
   });
 
-  it('shows no allergy line for a patient without allergies', () => {
+  it("says so when a patient's allergies were never recorded", () => {
     render(<RoundMode />);
     fireEvent.click(screen.getByLabelText('Jump to Bina, Bed 06'));
-    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent('Allergies not recorded');
   });
 
   it("shows yesterday's note with its author, above today's empty note", () => {
