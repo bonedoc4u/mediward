@@ -7,6 +7,8 @@ import { ChevronRight } from 'lucide-react';
 import { Patient, PacStatus } from '../../../types';
 import { formatDayMonth } from '../../../utils/dates';
 import { pacStage } from '../../../utils/calculations';
+import AllergyStatus from '../patient/AllergyStatus';
+import { allergyText } from '../patient/allergyAnswer';
 import { isPacUrgent, pacOtDate, pacOutstanding } from './pacRules';
 
 interface Props {
@@ -47,7 +49,7 @@ const PacRow: React.FC<Props> = ({ patient, today, tomorrow, onOpen, selected = 
       type="button"
       onClick={onOpen}
       aria-current={selected || undefined}
-      aria-label={`${patient.name}, ${patient.ward} bed ${patient.bed}, ${patient.diagnosis}. ${stage}. ${otLabel(ot, today, tomorrow)}. Open PAC`}
+      aria-label={`${patient.name}, ${patient.ward} bed ${patient.bed}, ${patient.diagnosis}. ${allergyText(patient)}. ${stage}. ${otLabel(ot, today, tomorrow)}. Open PAC`}
       className={`w-full min-h-11 flex items-center gap-3 px-3 py-2.5 rounded-card border text-left transition-colors hover:border-accent ${
         selected ? 'border-accent bg-accent-soft' : `bg-surface-card ${urgent ? 'border-vital-critical-border' : 'border-line'}`
       }`}
@@ -65,6 +67,7 @@ const PacRow: React.FC<Props> = ({ patient, today, tomorrow, onOpen, selected = 
         <span className="block text-sm text-ink-muted truncate">
           {patient.ward} · {patient.diagnosis}
         </span>
+        <AllergyStatus patient={patient} className="text-sm" />
         <span className={`block text-sm ${urgent ? 'font-semibold text-vital-critical-fg' : 'text-ink-muted'}`}>
           {otLabel(ot, today, tomorrow)}
         </span>

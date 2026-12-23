@@ -11,6 +11,7 @@
 import React, { useState } from 'react';
 import { Patient } from '../../../types';
 import WriteArea from '../permissions/WriteArea';
+import AllergyStatus from '../patient/AllergyStatus';
 import PacEditor from './PacEditor';
 
 interface Props {
@@ -48,6 +49,7 @@ const PacPanel: React.FC<Props> = ({ patient, otText, onUpdatePatient, Title = '
             {patient.ward} · Bed {patient.bed} · {otText}
           </Description>
           <p className="text-sm text-ink break-words mt-0.5">{patient.diagnosis}</p>
+          <AllergyStatus patient={patient} className="mt-0.5 text-sm" />
         </div>
         {onClose && (
           <button type="button" onClick={onClose} className="shrink-0 min-h-11 px-3 rounded-control text-sm font-semibold text-accent-fg hover:bg-accent-soft">

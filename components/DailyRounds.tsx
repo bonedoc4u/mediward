@@ -11,6 +11,7 @@ import { jsPDF } from 'jspdf';
 import { localYmd, todayYmd } from '../utils/dates';
 import { carryOverLabel } from '../utils/todoCarryOver';
 import AllergyStatus from '../src/features/patient/AllergyStatus';
+import { allergyPrintText } from '../src/features/patient/allergyPrint';
 
 interface Props {
   patients: Patient[];
@@ -284,8 +285,11 @@ const DailyRounds: React.FC<Props> = ({ patients, onUpdatePatient, onSaveRound }
     doc.setFontSize(10); doc.setFont('helvetica', 'normal');
     doc.text(`Bed ${patient.bed} — ${patient.name}  |  ${patient.age}y / ${patient.gender}  |  IP: ${patient.ipNo}`, 14, 26);
     doc.text(`Dx: ${patient.diagnosis}${patient.procedure ? `  |  ${patient.procedure}` : ''}`, 14, 33);
-    if (patient.pod !== undefined) doc.text(`POD: ${patient.pod}`, 14, 40);
-    let y = patient.pod !== undefined ? 50 : 43;
+    let y = 40;
+    if (patient.pod !== undefined) { doc.text(`POD: ${patient.pod}`, 14, y); y += 7; }
+    const allergy: string[] = doc.splitTextToSize(allergyPrintText(patient), pw - 28);
+    doc.setFont('helvetica', 'bold'); doc.text(allergy, 14, y);
+    y += allergy.length * 5 + 5;
     doc.setFont('helvetica', 'bold'); doc.text('Orders / To-Do:', 14, y); y += 7;
     doc.setFont('helvetica', 'normal');
     if (displayTodos.length === 0) {
@@ -332,7 +336,9 @@ const DailyRounds: React.FC<Props> = ({ patients, onUpdatePatient, onSaveRound }
           ? patient.todos.filter(t => t.task?.trim())
           : (patient.dailyRounds?.find(r => r.date === selectedDate)?.todos ?? []);
 
-        const est = 16 + (displayTodos.length || 1) * 5.5;
+        doc.setFontSize(8.5); doc.setFont('helvetica', 'bold');
+        const allergy: string[] = doc.splitTextToSize(allergyPrintText(patient), pw - m * 2 - 4);
+        const est = 16 + allergy.length * 4.5 + (displayTodos.length || 1) * 5.5;
         if (y + est > ph - 15) { doc.addPage(); y = 20; }
         if (idx % 2 === 0) {
           doc.setFillColor(248, 250, 252);
@@ -345,6 +351,9 @@ const DailyRounds: React.FC<Props> = ({ patients, onUpdatePatient, onSaveRound }
 
         doc.setFontSize(8.5); doc.setFont('helvetica', 'normal'); doc.setTextColor(71, 85, 105);
         doc.text(`${patient.age}y / ${patient.gender}  |  IP: ${patient.ipNo}`, m + 2, y); y += 4.5;
+
+        doc.setFont('helvetica', 'bold'); doc.setTextColor(30, 30, 30);
+        doc.text(allergy, m + 2, y); y += allergy.length * 4.5;
 
         doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(30, 30, 30);
         doc.text('Orders / To-Do:', m + 2, y); y += 4.5;
