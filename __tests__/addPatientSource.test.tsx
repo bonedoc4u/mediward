@@ -70,6 +70,7 @@ function admit(defaultAdmissionSource: AdmissionSource | undefined): Patient {
   act(() => { fireEvent.change(fieldAfter(/Age/), { target: { value: '40' } }); });
   act(() => { fireEvent.change(fieldAfter(/Diagnosis/), { target: { value: 'Fake diagnosis' } }); });
   next();
+  act(() => { fireEvent.click(screen.getByRole('radio', { name: 'Not asked yet' })); });
   act(() => { fireEvent.click(screen.getByRole('button', { name: /admit patient/i })); });
   act(() => { fireEvent.click(screen.getByRole('button', { name: /consent obtained/i })); });
   expect(onSave).toHaveBeenCalledTimes(1);

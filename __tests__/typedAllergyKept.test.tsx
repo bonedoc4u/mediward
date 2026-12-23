@@ -44,6 +44,7 @@ function fieldAfter(label: RegExp): Element {
   return el.parentElement!.querySelector('input, textarea')!;
 }
 const allergyBox = () => screen.getByPlaceholderText(/allergy/i) as HTMLInputElement;
+const answer = (name: string) => act(() => { fireEvent.click(screen.getByRole('radio', { name })); });
 const saved = (onSave: ReturnType<typeof vi.fn>) => onSave.mock.calls[0][0] as Patient;
 
 function fillSteps1And2() {
@@ -66,6 +67,7 @@ describe('Add Patient form: typed text is saved', () => {
     render(<AddPatientModal isOpen onClose={() => {}} onSave={onSave} initialData={null} />);
     fillSteps1And2();
     click(/next/i);
+    answer('Has allergies');
     type(allergyBox(), allergy);
     return onSave;
   }
@@ -84,17 +86,11 @@ describe('Add Patient form: typed text is saved', () => {
     expect(allergyBox().value).toBe('');
   });
 
-  it('an empty box saves no allergy', () => {
+  it('a box with only spaces is not an allergy, and is not accepted as one', () => {
     const onSave = admitWith('   ');
     click(/admit patient/i);
-    click(/consent obtained/i);
-    expect(saved(onSave).drugAllergies).toEqual([]);
-  });
-
-  it('does not claim "no known allergies" when nobody has answered', () => {
-    admitWith('');
-    expect(screen.queryByText(/no known/i)).toBeNull();
-    expect(screen.getByText('No allergies entered.')).toBeTruthy();
+    expect(screen.getByText(/type the allergy/i)).toBeTruthy();
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it('editing keeps the old allergy, adds the typed one, and ignores a repeat', () => {
@@ -121,6 +117,7 @@ describe('Add Patient form: typed text is saved', () => {
     click(/\+ add$/i);
     type(screen.getByPlaceholderText(/custom/i), 'Asthma');
     click(/next/i);
+    answer('Not asked yet');
     click(/admit patient/i);
     click(/consent obtained/i);
     expect(saved(onSave).comorbidities).toEqual(['Gout', 'Asthma']);
@@ -138,7 +135,9 @@ describe('Add Patient form: typed text is saved', () => {
     rerender(form(true, null));
     fillSteps1And2();
     click(/next/i);
+    answer('Has allergies');
     expect(allergyBox().value).toBe('');
+    answer('Not asked yet');
     click(/admit patient/i);
     click(/consent obtained/i);
     expect(saved(onSave).drugAllergies).toEqual([]);
@@ -150,6 +149,7 @@ describe('Add Patient form: typed text is saved', () => {
     const first = render(form);
     fillSteps1And2();
     click(/next/i);
+    answer('Has allergies');
     type(allergyBox(), 'Penicillin');
     act(() => { vi.advanceTimersByTime(600); });
     first.unmount(); // a reload does not run the close-wipe

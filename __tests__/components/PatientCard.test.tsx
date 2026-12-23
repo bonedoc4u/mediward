@@ -54,9 +54,9 @@ describe('PatientCard — the five things a round is run from', () => {
     expect(screen.getByRole('note')).toHaveTextContent('Allergy: Penicillin, NSAIDs');
   });
 
-  it('has no allergy line when there are none', () => {
+  it('says so when allergies were never recorded', () => {
     render(<PatientCard patient={patient({ drugAllergies: [] })} today={TODAY} />);
-    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent('Allergies not recorded');
   });
 });
 

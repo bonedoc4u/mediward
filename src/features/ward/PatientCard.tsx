@@ -14,11 +14,12 @@
  * component does not even know which ward is an ICU.
  */
 import React from 'react';
-import { AlertCircle, AlertTriangle, CheckCircle2, FlaskConical, Leaf } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FlaskConical, Leaf } from 'lucide-react';
 import { PacStatus, Patient, PatientStatus } from '../../../types';
 import { calculatePOD, getStatusColor, needsPac, hasPendingSurgery, isPacNotFit, pacStage } from '../../../utils/calculations';
 import { formatDayMonth } from '../../../utils/dates';
 import { findPreviousNote, findTodayRound, noteMeta, timeLabel } from '../rounds/roundNotes';
+import AllergyStatus from '../patient/AllergyStatus';
 
 interface Props {
   patient: Patient;
@@ -40,7 +41,6 @@ const genderInitial = (gender: string) => (gender ? gender.charAt(0).toUpperCase
 const PatientCard: React.FC<Props> = ({ patient, today, highlighted, onOpen, onAddLab, footer }) => {
   const pod = calculatePOD(patient.dos, patient.dod ?? today);
   const isCritical = patient.patientStatus === PatientStatus.Critical;
-  const allergies = (patient.drugAllergies ?? []).map(a => a.trim()).filter(Boolean);
   const procedureDate = formatDayMonth(patient.dos);
 
   const todayRound = findTodayRound(patient.dailyRounds, today);
@@ -116,12 +116,7 @@ const PatientCard: React.FC<Props> = ({ patient, today, highlighted, onOpen, onA
         )}
       </div>
 
-      {allergies.length > 0 && (
-        <span role="note" className="mt-1.5 flex items-start gap-1.5 text-sm font-bold text-vital-critical-fg">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-          <span>Allergy: {allergies.join(', ')}</span>
-        </span>
-      )}
+      <AllergyStatus patient={patient} className="mt-1.5 text-sm" />
 
       <span className="mt-1.5 block text-base font-bold text-ink leading-snug break-words">{patient.diagnosis}</span>
       {patient.procedure && (

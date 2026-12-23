@@ -23,7 +23,7 @@ import {
 import { toast } from '../utils/toast';
 import RoundNoteCard from '../src/features/rounds/RoundNoteCard';
 import RoundActionBar from '../src/features/rounds/RoundActionBar';
-import AllergyLine from '../src/features/rounds/AllergyLine';
+import AllergyStatus from '../src/features/patient/AllergyStatus';
 import { useRoundNote } from '../src/features/rounds/useRoundNote';
 import { countRoundedToday } from '../src/features/rounds/roundNotes';
 import RoundWardCard from '../src/features/rounds/RoundWardCard';
@@ -664,7 +664,7 @@ const RoundMode: React.FC = () => {
           </div>
         </div>
 
-        <AllergyLine allergies={patient.drugAllergies} />
+        <AllergyStatus patient={patient} variant="banner" />
 
         {/* Smart Alerts */}
         {alerts.length > 0 && (

@@ -11,6 +11,8 @@ import { Plus, X, CheckCircle2, Clock, AlertCircle, XCircle, Pill, Save } from '
 import BottomSheetPicker from './ui/BottomSheetPicker';
 import { todayYmd } from '../utils/dates';
 import { toast } from '../utils/toast';
+import AllergyStatus from '../src/features/patient/AllergyStatus';
+import { allergyList, type AllergyRecord } from '../src/features/patient/allergyAnswer';
 
 const ROUTES: MedRoute[] = ['Oral','IV','IM','SC','Topical','Inhaled','PR','SL'];
 const FREQUENCIES = ['Once daily','Twice daily','Three times daily','Four times daily','Every 6h','Every 8h','Every 12h','Once (stat)','At bedtime','As needed (PRN)'];
@@ -26,11 +28,12 @@ const STATUS_CONFIG: Record<MedAdminStatus, { label: string; color: string; icon
 interface Props {
   patientIpNo: string;
   hospitalId: string;
-  /** Known drug allergies — displayed as a banner and checked on prescription entry. */
-  drugAllergies?: string[];
+  /** Shown as a banner; listed allergies are checked on prescription entry. */
+  allergyRecord: AllergyRecord;
 }
 
-const MedicationChart: React.FC<Props> = ({ patientIpNo, hospitalId, drugAllergies = [] }) => {
+const MedicationChart: React.FC<Props> = ({ patientIpNo, hospitalId, allergyRecord }) => {
+  const drugAllergies = allergyList(allergyRecord);
   const { user } = useAuth();
   const [medications, setMedications] = useState<PrescribedMedication[]>([]);
   const [admins, setAdmins] = useState<MedAdministration[]>([]);
@@ -104,16 +107,7 @@ const MedicationChart: React.FC<Props> = ({ patientIpNo, hospitalId, drugAllergi
 
   return (
     <div className="space-y-4">
-      {/* Drug Allergy Banner */}
-      {drugAllergies.length > 0 && (
-        <div className="flex items-start gap-2 p-3 bg-red-50 border border-red-200 rounded-lg">
-          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-          <div>
-            <p className="text-xs font-bold text-red-700">Known Drug Allergies</p>
-            <p className="text-xs text-red-600 mt-0.5">{drugAllergies.join(' · ')}</p>
-          </div>
-        </div>
-      )}
+      <AllergyStatus patient={allergyRecord} variant="banner" className="rounded-lg border" />
 
       {/* Header */}
       <div className="flex items-center justify-between">

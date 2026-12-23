@@ -492,6 +492,7 @@ describe('load → save round trip keeps clinical fields', () => {
   const DB_ROW = makeRow({
     version: 3,
     drug_allergies: ['Penicillin', 'NSAIDs'],
+    no_known_allergies: false,
     pac_flow: FULL_PATIENT.pacFlow,
     dama_summary: { reason: 'left against advice' },
     death_summary: { cause: 'test' },
