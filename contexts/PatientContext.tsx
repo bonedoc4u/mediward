@@ -50,7 +50,7 @@ import { isSameAdmission, numberTakenMessage, takenOnThisPhone, type AdmitResult
 import { mergeHeldAdmission, renumberHeldAdmission } from '../services/heldAdmissions';
 import { isAdmissionOp, opPatientNumber } from '../services/queuedAdmission';
 import { drainQueue, replaySimpleOp, isSimpleOp, isAuthError, isRoleRefusal } from '../services/syncReplay';
-import { can, canChangePatient, isOrdersOnlyChange, ORDER_COLUMNS, PERMISSION_DENIED_MESSAGE } from '../utils/permissions';
+import { can, canChangePatient, isOrdersOnlyChange, ORDER_COLUMNS, deniedMessage, PERMISSION_DENIED_MESSAGE } from '../utils/permissions';
 import { queuePatientSave, readQueuedPatientSave } from '../services/patientSaveQueue';
 import {
   resolveSaveConflict, patientGoneError, patientGoneMessage, saveUnreachableMessage, shouldRefreshOnResume,
@@ -74,6 +74,8 @@ import { useQueueRetry } from '../hooks/useQueueRetry';
 export type RoundSaveResult =
   | { status: 'saved' }
   | { status: 'queued' }
+  /** Not saved and not kept: this user may not write rounds here. */
+  | { status: 'refused' }
   | { status: 'conflict'; server: RoundNoteStamp };
 
 // ─── Context Shape ───
@@ -243,7 +245,14 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [hasMore, setHasMore] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
 
-  const { viewingHospitalId, selectedUnit } = useAuth();
+  const { viewingHospitalId: openedHospitalId, selectedUnit } = useAuth();
+
+  // The access rules let a superadmin read every hospital, so for them the
+  // list must always name one: the opened hospital, else their own. Without
+  // it other hospitals' patients sat in their own ward list, open to edits
+  // that would be stamped with the wrong hospital (audit F1). Everyone else
+  // can only ever read their own hospital, and needs no filter.
+  const viewingHospitalId = openedHospitalId ?? (user?.role === 'superadmin' ? user.hospitalId : null);
 
   // Effective hospitalId for cache scoping: superadmin viewing another hospital uses their target.
   const effectiveHospitalId = viewingHospitalId ?? user?.hospitalId ?? '';
@@ -950,7 +959,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   useLayoutEffect(() => { patientsRef.current = patients; }, [patients]);
 
   const refuse = useCallback((): false => {
-    toast.error(PERMISSION_DENIED_MESSAGE);
+    toast.error(deniedMessage(userRef.current));
     return false;
   }, []);
 
@@ -1079,7 +1088,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const addPatient = useCallback(async (patient: Patient): Promise<AdmitResult> => {
     if (!can(userRef.current, 'patient:add')) {
       refuse();
-      return { status: 'refused', message: PERMISSION_DENIED_MESSAGE };
+      return { status: 'refused', message: deniedMessage(userRef.current) };
     }
     const p = {
       ...patient,
@@ -1177,7 +1186,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [user, patients, effectiveHospitalId]);
 
   const renamePatientIpNo = useCallback(async (oldIpNo: string, newIpNo: string) => {
-    if (!can(userRef.current, 'patient:edit')) throw new Error(PERMISSION_DENIED_MESSAGE);
+    if (!can(userRef.current, 'patient:edit')) throw new Error(deniedMessage(userRef.current));
     // Await the server result first — a duplicate/permission failure must
     // reject cleanly, not appear to have applied. The RPC logs its own audit
     // entry server-side (atomic with the rename), so no client-side
@@ -1254,6 +1263,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const saveRound = useCallback((
     patientIpNo: string, round: DailyRound, opts?: { quiet?: boolean; baseNoteAt?: string | null },
   ): Promise<RoundSaveResult> => {
+    if (!can(userRef.current, 'rounds:write')) { refuse(); return Promise.resolve({ status: 'refused' }); }
     // Merge into the same day's round instead of replacing it: a save that
     // only carries orders must not drop the note (and its author/time) from
     // the screen. `patch` is applied on top of whatever is there now.

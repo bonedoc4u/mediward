@@ -8,7 +8,9 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import { migrationPath, migrationsAfter } from './helpers/migrations';
 
-const FILE = '20261114180000_erase_patient_data.sql';
+// First written in 20261114180000; redefined when the links to patients changed.
+const FIRST = '20261114180000_erase_patient_data.sql';
+const FILE = '20261224100000_records_linked_to_hospital.sql';
 const sql = fs.readFileSync(migrationPath(FILE), 'utf8');
 // The function body only, without the header comment.
 const body = sql.slice(sql.indexOf('CREATE OR REPLACE FUNCTION public.erase_patient_data'));
@@ -44,6 +46,10 @@ describe('erase_patient_data migration', () => {
     expect(body).not.toMatch(/DELETE FROM public\.(rounds|labs|imaging|nursing_notes|patient_vitals)\b/);
   });
 
+  it('follows the IP number only, not the hospital that is part of the same link', () => {
+    expect(body.match(/a\.attnum = ANY \(k\.conkey\) AND a\.attname <> 'hospital_id'/g)).toHaveLength(2);
+  });
+
   it('wipes every patient column it does not explicitly keep (new columns included)', () => {
     expect(body).toMatch(/%I = DEFAULT/);
     expect(body).toMatch(/a\.attname <> ALL \(c_keep \|\| c_fixed\)/);
@@ -77,6 +83,6 @@ describe('erase_patient_data migration', () => {
   });
 
   it('has a rollback in its header', () => {
-    expect(sql).toMatch(/-- Rollback[\s\S]*DROP FUNCTION IF EXISTS public\.erase_patient_data\(text, boolean\);/);
+    expect(fs.readFileSync(migrationPath(FIRST), 'utf8')).toMatch(/-- Rollback[\s\S]*DROP FUNCTION IF EXISTS public\.erase_patient_data\(text, boolean\);/);
   });
 });

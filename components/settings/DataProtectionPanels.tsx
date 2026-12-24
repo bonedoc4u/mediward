@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { UserX, Download, CheckCircle2, XCircle, AlertTriangle, Search } from 'lucide-react';
+import WriteArea from '../../src/features/permissions/WriteArea';
 import {
   fetchErasePreview, erasePatientData, exportPatientData, ErasePreview,
 } from '../../services/patientDataRights';
@@ -77,6 +78,7 @@ export const DpdpErasurePanel: React.FC = () => {
           discharge dates. Only a discharged patient can be erased. This cannot be undone.
         </p>
 
+        <WriteArea permission="patient:delete" className="space-y-3">
         {!patient && (
           <div className="flex gap-2">
             <input
@@ -139,6 +141,7 @@ export const DpdpErasurePanel: React.FC = () => {
             </div>
           </div>
         )}
+        </WriteArea>
 
         <Result msg={msg} />
       </div>

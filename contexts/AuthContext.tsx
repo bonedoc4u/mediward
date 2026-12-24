@@ -5,7 +5,7 @@
  * patient-list or navigation re-renders.
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { AuthUser } from '../types';
 import { loadFromStorage, saveToStorage, removeFromStorage } from '../services/persistence';
 import { logAuditEvent } from '../services/auditLog';
@@ -13,6 +13,7 @@ import { findUserByEmail } from '../services/userService';
 import { supabase } from '../lib/supabase';
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { toast } from '../utils/toast';
+import { asViewer } from '../utils/permissions';
 import { clearDisclaimerAccepted } from '../components/ClinicalDisclaimer';
 // Cached patient lists are removed together with the fingerprint credential:
 // both are things that must not outlive a session on this phone. The one
@@ -736,9 +737,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     window.location.hash = '#/dashboard';
   }, [user]);
 
+  // Kept the same object between renders: many effects depend on `user`.
+  const shownUser = useMemo(() => asViewer(user, viewingHospitalId), [user, viewingHospitalId]);
+
   return (
     <AuthContext.Provider value={{
-      user,
+      user: shownUser,
       login,
       verifyPassword,
       logout,
