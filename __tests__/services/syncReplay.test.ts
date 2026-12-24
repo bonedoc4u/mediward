@@ -118,7 +118,7 @@ describe('drainQueue — a change leaves the phone only after the server confirm
 
     const result = await drainQueue(replaySimpleOp);
 
-    expect(result).toEqual({ synced: 1, stoppedBy: null, dropped: [] });
+    expect(result).toEqual({ synced: 1, stoppedBy: null, dropped: [], held: [] });
     expect(getQueue()).toHaveLength(0);
   });
 
@@ -143,7 +143,7 @@ describe('drainQueue — a change leaves the phone only after the server confirm
 
     const result = await drainQueue(replaySimpleOp);
 
-    expect(result).toEqual({ synced: 0, stoppedBy: 'network', dropped: [] });
+    expect(result).toEqual({ synced: 0, stoppedBy: 'network', dropped: [], held: [] });
     const queue = getQueue();
     expect(queue).toHaveLength(2);
     expect(queue.map(o => o.attempts)).toEqual([0, 0]);   // a dead connection is not the change's fault
@@ -167,7 +167,7 @@ describe('drainQueue — a change leaves the phone only after the server confirm
 
     const result = await drainQueue(replaySimpleOp);
 
-    expect(result).toEqual({ synced: 0, stoppedBy: 'auth', dropped: [] });
+    expect(result).toEqual({ synced: 0, stoppedBy: 'auth', dropped: [], held: [] });
     expect(getQueue()).toHaveLength(2);
     expect(getQueue().map(o => o.attempts)).toEqual([0, 0]);
   });

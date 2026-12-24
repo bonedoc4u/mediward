@@ -43,9 +43,12 @@ import { usePatientLabs } from '../src/features/labs/usePatientLabs';
 import { insertImaging, deleteImaging } from '../services/imagingService';
 import { saveRoundChecked, roundToRow, type RoundNoteStamp } from '../services/roundsService';
 import { insertVital } from '../services/vitalsService';
-import { enqueue, getRetryableQueue, getQueue, getDeadLetterQueue, describeOp, setQueueOwner, type QueuedOp } from '../services/syncQueue';
+import { enqueue, getRetryableQueue, getQueue, getDeadLetterQueue, getHeldOps, isAdmissionWaiting, describeOp, setQueueOwner, type QueuedOp } from '../services/syncQueue';
+import { replayAdmission } from '../src/features/admission/replayAdmission';
 import { sendAdmission } from '../src/features/admission/sendAdmission';
-import type { AdmitResult } from '../src/features/admission/admission';
+import { isSameAdmission, numberTakenMessage, takenOnThisPhone, type AdmitResult } from '../src/features/admission/admission';
+import { mergeHeldAdmission, renumberHeldAdmission } from '../services/heldAdmissions';
+import { isAdmissionOp, opPatientNumber } from '../services/queuedAdmission';
 import { drainQueue, replaySimpleOp, isSimpleOp, isAuthError, isRoleRefusal } from '../services/syncReplay';
 import { can, canChangePatient, isOrdersOnlyChange, ORDER_COLUMNS, PERMISSION_DENIED_MESSAGE } from '../utils/permissions';
 import { queuePatientSave, readQueuedPatientSave } from '../services/patientSaveQueue';
@@ -108,6 +111,10 @@ interface PatientContextType {
   addSurgery: (ipNo: string, newProcedure: string, newDos: string) => void;
   /** Sends a new patient and waits for the server. Only 'saved' and 'queued' keep the patient. */
   addPatient: (patient: Patient) => Promise<AdmitResult>;
+  /** Send a held new patient, and all recorded for them, under another number. Returns why not, or null. */
+  sendHeldAdmission: (id: string, ipNo: string) => string | null;
+  /** The held patient is the one who has the number: send what was recorded to that record. */
+  mergeHeldIntoExisting: (id: string) => void;
   deletePatient: (ipNo: string) => void;
   /** Corrects a patient's IP number after the fact (e.g. a typo caught after
    *  admission). Unlike other mutations, this awaits the server result before
@@ -245,7 +252,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // `patientsWithLabs` is what every screen gets.
   const {
     patientsWithLabs, load: loadPatientLabs, reload: reloadLabs,
-    add: addShownLab, saved: labSaved, queued: labQueued,
+    add: addShownLab, saved: labSaved, queued: labQueued, forget: forgetLabs,
   } = usePatientLabs(patients, user?.id, effectiveHospitalId);
 
   // Alerts already on this device's screen belong to one hospital. On a
@@ -519,6 +526,16 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
           const withHid: Patient = qp.hospitalId
             ? qp
             : { ...qp, hospitalId: userRef.current?.hospitalId };
+          if (isAdmissionOp(op)) {
+            const version = await replayAdmission(withHid, !!op.edited, userRef.current?.unit);
+            // Without the version the next edit would be sent as a new patient again.
+            setPatients(prev => prev.map(p => (p.ipNo === withHid.ipNo && p.version == null ? { ...p, version } : p)));
+            if (userRef.current) {
+              logAuditEvent(userRef.current.id, userRef.current.name, 'CREATE', 'patient', withHid.ipNo,
+                `Admitted: ${withHid.name} to Bed ${withHid.bed}`);
+            }
+            return;
+          }
           try {
             await upsertPatient(withHid, false, onlyColumns);
           } catch (qErr) {
@@ -542,14 +559,6 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
                 // Could not check: keep it queued without using up a retry.
                 throw new Error('network request failed: could not check the record before saving');
               }
-            } else if (
-              qErr instanceof Error &&
-              (qErr.message.includes('duplicate key') || qErr.message.includes('unique constraint')) &&
-              !withHid.updatedAt
-            ) {
-              // The first insert attempt succeeded server-side before the auth error was returned.
-              // The row already exists in the DB — silently treat as success and dequeue.
-              console.info('[SyncQueue] new-patient insert already landed for', withHid.ipNo, '— deduplicating');
             } else {
               throw qErr;
             }
@@ -598,6 +607,14 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
             : `${what} could not be saved after repeated attempts. Please re-enter the data.`);
       }
 
+      // A new patient whose number is someone else's (audit F2). From here on the
+      // number means the other patient, so nothing of ours may show under it.
+      for (const { ipNo, name } of result.held) {
+        setPatients(prev => prev.filter(p => p.ipNo !== ipNo || p.version != null));
+        forgetLabs(ipNo);
+        toast.error(`${name} is not admitted yet: IP number ${ipNo} is already used. Give the right number at the top of the screen.`);
+      }
+
       // A result the server refused is no longer on its way: show what is stored.
       if (result.dropped.some(d => d.opType === 'insert_lab')) reloadLabs(patientsRef.current);
 
@@ -607,7 +624,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
         // Only when this replay saved something and set nothing aside: "all
         // synced" next to a "was not saved" message contradicts it. (Two
         // replays can overlap at start-up; the second one saves nothing.)
-        if (result.synced > 0 && result.dropped.length === 0) toast.success('All offline changes synced');
+        if (result.synced > 0 && result.dropped.length === 0 && result.held.length === 0) toast.success('All offline changes synced');
         if (await refreshListRef.current()) {
           // Notify other open tabs that a sync just completed
           try {
@@ -930,6 +947,12 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return next;
     });
     const isDischarge = sanitized.patientStatus === 'Discharged';
+    if (isAdmissionWaiting(sanitized.ipNo)) {
+      // Not on the server yet: the change joins the waiting admission.
+      queuePatientSave(sanitized, only);
+      if (!opts?.quiet) toast.warning('Saved locally — will sync when online.');
+      return;
+    }
     upsertPatient(sanitized, false, only)
       .then(newVersion => {
         applyServerVersion(sanitized.ipNo, newVersion);
@@ -1028,7 +1051,18 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       diagnosis: sanitizeInput(patient.diagnosis),
       procedure: patient.procedure ? sanitizeInput(patient.procedure) : undefined,
     };
-    const result = await sendAdmission(p, user?.unit);
+    // What waits on this phone under the number belongs to someone else.
+    const waiting = [...getQueue(), ...getHeldOps()].map(opPatientNumber);
+    if (waiting.includes(p.ipNo)) {
+      return { status: 'taken', message: numberTakenMessage(p.ipNo, takenOnThisPhone(p.ipNo, patientsRef.current, waiting, user?.unit)) };
+    }
+    let result = await sendAdmission(p, user?.unit);
+    if (result.status === 'queued') {
+      // The server gave no answer; the list on this phone may know the number.
+      const listed = patientsRef.current.find(pt => pt.ipNo === p.ipNo);
+      if (listed && isSameAdmission(p, listed)) result = { status: 'saved', patient: listed };
+      else if (listed) return { status: 'taken', message: numberTakenMessage(p.ipNo, takenOnThisPhone(p.ipNo, [listed], [], user?.unit)) };
+    }
     // Not saved: the form stays open and says why. The patient is not put on
     // the list, and the activity log does not say "Admitted" (audit F2).
     if (result.status === 'taken') return result;
@@ -1059,6 +1093,23 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     return result;
   }, [user, refuse, effectiveHospitalId]);
+
+  const sendHeldAdmission = useCallback((id: string, ipNo: string): string | null => {
+    const others = getHeldOps().filter(op => op.id !== id && op.heldFor !== id);
+    const waiting = [...getQueue(), ...others].map(opPatientNumber);
+    const holder = takenOnThisPhone(ipNo, patientsRef.current, waiting, userRef.current?.unit);
+    if (holder) return `IP number ${ipNo} is also used, by ${holder.label}.`;
+    const patient = renumberHeldAdmission(id, ipNo);
+    if (!patient) return null;
+    setPatients(prev => enrichPatientData([patient, ...prev.filter(p => p.ipNo !== ipNo)]));
+    void handleOnlineRef.current();
+    return null;
+  }, []);
+
+  const mergeHeldIntoExisting = useCallback((id: string) => {
+    mergeHeldAdmission(id);
+    void handleOnlineRef.current();
+  }, []);
 
   const deletePatient = useCallback((ipNo: string) => {
     if (!can(userRef.current, 'patient:delete')) { refuse(); return; }
@@ -1339,6 +1390,8 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     updatePatient,
     addSurgery,
     addPatient,
+    sendHeldAdmission,
+    mergeHeldIntoExisting,
     deletePatient,
     renamePatientIpNo,
     addLabResult,
@@ -1357,7 +1410,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }), [
     patientsWithLabs, isLoadingPatients, isStale, cacheTimestamp,
     hasMore, isLoadingMore, loadMorePatients,
-    fullListStatus, loadAllPatients, updatePatient, addSurgery, addPatient, deletePatient,
+    fullListStatus, loadAllPatients, updatePatient, addSurgery, addPatient, sendHeldAdmission, mergeHeldIntoExisting, deletePatient,
     renamePatientIpNo, addLabResult, loadPatientLabs, addInvestigation, deleteInvestigation, getPatient,
     fetchEmergencyPatient, saveRound, addVitalSign, concurrentEditConflict, resolveConcurrentEdit,
     realtimeStatus, forceReconnect, sessionExpired,

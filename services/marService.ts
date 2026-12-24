@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { assertAdmitted } from './syncQueue';
 import { PrescribedMedication, MedAdministration, MedAdminStatus } from '../types';
 
 export async function fetchMedications(patientIpNo: string, hospitalId?: string): Promise<PrescribedMedication[]> {
@@ -23,6 +24,7 @@ export async function fetchMedications(patientIpNo: string, hospitalId?: string)
 export async function addMedicationPrescription(
   medication: Omit<PrescribedMedication, 'id' | 'prescribedAt'>
 ): Promise<PrescribedMedication | null> {
+  assertAdmitted(medication.patientIpNo);
   const { data, error } = await supabase
     .from('medications_prescribed')
     .insert({
@@ -52,6 +54,7 @@ export async function stopMedication(medicationId: string): Promise<void> {
 export async function recordAdministration(
   admin: Omit<MedAdministration, 'id'>
 ): Promise<void> {
+  assertAdmitted(admin.patientIpNo);
   const { error } = await supabase.from('med_administrations').insert({
     hospital_id: admin.hospitalId,
     medication_id: admin.medicationId,

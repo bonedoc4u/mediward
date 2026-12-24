@@ -4,6 +4,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { assertAdmitted } from './syncQueue';
 import { IntakeOutputEntry, IOType } from '../types';
 
 function rowToEntry(row: Record<string, unknown>): IntakeOutputEntry {
@@ -34,6 +35,7 @@ export async function addIntakeOutputEntry(
   patientIpNo: string,
   entry: Omit<IntakeOutputEntry, 'id' | 'patientIpNo' | 'createdAt'>,
 ): Promise<IntakeOutputEntry> {
+  assertAdmitted(patientIpNo);
   const { data, error } = await supabase
     .from('intake_output')
     .insert({

@@ -4,6 +4,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { assertAdmitted } from './syncQueue';
 import { BloodTransfusionRecord } from '../types';
 
 function rowToRecord(row: Record<string, unknown>): BloodTransfusionRecord {
@@ -38,6 +39,7 @@ export async function addBloodTransfusion(
   patientIpNo: string,
   record: Omit<BloodTransfusionRecord, 'id' | 'patientIpNo' | 'createdAt'>,
 ): Promise<BloodTransfusionRecord> {
+  assertAdmitted(patientIpNo);
   const { data, error } = await supabase
     .from('blood_transfusion')
     .insert({

@@ -149,6 +149,13 @@ export function usePatientLabs(patients: Patient[], userId: string | undefined, 
   /** This result is in the offline queue now, which `unsent` reads. */
   const queued = useCallback((resultId: string) => { own.current.delete(resultId); }, []);
 
+  /** This number is someone else's: drop what was shown under it, so it is loaded afresh. */
+  const forget = useCallback((ipNo: string) => {
+    asked.current.delete(ipNo);
+    for (const [id, o] of own.current) if (o.ipNo === ipNo) own.current.delete(id);
+    update(scopeRef.current.scope, e => Object.fromEntries(Object.entries(e).filter(([ip]) => ip !== ipNo)));
+  }, [update]);
+
   // Same patient + same labs → same object, so unrelated cards do not redraw.
   const memo = useRef(new WeakMap<Patient, { entry: Entry | undefined; merged: Patient }>());
   const withLabs = useMemo(() => patients.map(p => {
@@ -162,5 +169,5 @@ export function usePatientLabs(patients: Patient[], userId: string | undefined, 
 
   const loadOne = useCallback((ipNo: string) => load([ipNo]), [load]);
 
-  return { patientsWithLabs: withLabs, load: loadOne, reload, add, saved, queued };
+  return { patientsWithLabs: withLabs, load: loadOne, reload, add, saved, queued, forget };
 }

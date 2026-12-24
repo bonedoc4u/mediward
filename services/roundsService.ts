@@ -5,6 +5,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { assertAdmitted } from './syncQueue';
 import { DailyRound, ToDoItem } from '../types';
 
 /** The row sent to the `rounds` table for one save. Also the offline-queue payload. */
@@ -120,6 +121,7 @@ export async function saveRoundChecked(
   round: DailyRound,
   baseNoteAt: string | null = null,
 ): Promise<RoundSaveOutcome> {
+  assertAdmitted(patientIpNo);
   const { data, error } = await supabase.rpc('save_round', {
     p_patient_ip_no: patientIpNo,
     p_date:          round.date,

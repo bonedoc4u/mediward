@@ -16,8 +16,10 @@
 
 import { supabase } from '../lib/supabase';
 import {
-  QueuedOp, QueuedOpType, getRetryableQueue, dequeue, incrementAttempts, moveToDeadLetter,
+  QueuedOp, QueuedOpType, getQueue, getRetryableQueue, dequeue, incrementAttempts, moveToDeadLetter,
 } from './syncQueue';
+import { changesFor, isAdmissionOp } from './queuedAdmission';
+import { holdAdmission, NumberTakenError } from './heldAdmissions';
 import { saveRoundChecked, toColumns, type RoundRowWrite } from './roundsService';
 import { clearDraftIfSent, combineNotes } from '../src/features/rounds/roundNotes';
 import { isPatientGoneError } from '../utils/saveConflict';
@@ -147,6 +149,13 @@ export interface DrainResult {
    * written for a patient that no longer exists (`reason: 'gone'`).
    */
   dropped: Array<{ opType?: QueuedOpType; label?: string; reason?: 'role' | 'gone' }>;
+  /** New patients whose IP number is someone else's: held with everything recorded for them. */
+  held: Array<{ ipNo: string; name: string }>;
+}
+
+/** Changes for a new patient wait until that patient is on the server. */
+function mustWait(op: QueuedOp, queue: readonly QueuedOp[]): boolean {
+  return queue.some(a => isAdmissionOp(a) && changesFor(a, queue).some(o => o.id === op.id));
 }
 
 /**
@@ -163,6 +172,8 @@ export interface DrainResult {
  *                           will be the same every time, so no retries.
  *  - patient no longer    → straight to the dead-letter queue too: it was
  *    exists                 removed or erased (11 Dec 2026), so no retries.
+ *  - IP number is someone  → held on the phone, with everything recorded for
+ *    else's                 that patient, until the user gives the right number.
  *  - refused by server    → kept with backoff; after MAX_ATTEMPTS it moves to
  *                           the dead-letter queue (still on the phone, shown
  *                           in Settings → Advanced) and is reported in `dropped`.
@@ -170,9 +181,12 @@ export interface DrainResult {
  * Only one replay runs at a time (see `drainQueue` below).
  */
 async function runDrain(execute: (op: QueuedOp) => Promise<void>): Promise<DrainResult> {
-  const result: DrainResult = { synced: 0, stoppedBy: null, dropped: [] };
+  const result: DrainResult = { synced: 0, stoppedBy: null, dropped: [], held: [] };
 
   for (const op of getRetryableQueue()) {
+    // Held, or set aside with its admission, since this list was made.
+    const queue = getQueue();
+    if (!queue.some(o => o.id === op.id) || mustWait(op, queue)) continue;
     try {
       await execute(op);
       dequeue(op.id);
@@ -186,6 +200,11 @@ async function runDrain(execute: (op: QueuedOp) => Promise<void>): Promise<Drain
       if (isNetworkError(err)) {
         result.stoppedBy = 'network';
         break;
+      }
+      if (err instanceof NumberTakenError) {
+        const held = holdAdmission(op.id, err.holder);
+        if (held) result.held.push(held);
+        continue;
       }
       if (isRoleRefusal(err)) {
         const moved = moveToDeadLetter(op.id, 'role_forbidden: the signed-in role may not make this change');

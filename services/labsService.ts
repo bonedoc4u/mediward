@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { assertAdmitted } from './syncQueue';
 import { LabResult } from '../types';
 
 /** One row of `labs` as the server returns it. */
@@ -61,6 +62,7 @@ export async function fetchLabsForPatients(
 /** Insert a new lab result row into the normalized labs table.
  *  Uses upsert with ignoreDuplicates so replaying an offline-queue item is idempotent. */
 export async function insertLab(patientIpNo: string, result: LabResult, hospitalId?: string): Promise<void> {
+  assertAdmitted(patientIpNo);
   if (!hospitalId) throw new Error('insertLab: hospitalId is required');
   const { error } = await supabase.from('labs').upsert({
     id:            result.id,

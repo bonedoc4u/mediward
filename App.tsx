@@ -51,6 +51,7 @@ const StatusPage = lazy(() => import('./components/StatusPage'));
 const AdmissionList = lazy(() => import('./components/AdmissionList'));
 import OfflineBanner from './components/OfflineBanner';
 import type { AdmitResult } from './src/features/admission/admission';
+import HeldAdmissionsNotice from './src/features/admission/HeldAdmissionsNotice';
 import OtherUsersPendingNotice from './src/features/sync/OtherUsersPendingNotice';
 import { NetworkBanner } from './components/NetworkBanner';
 import PwaInstallBanner from './components/PwaInstallBanner';
@@ -900,6 +901,7 @@ const App: React.FC = () => {
       >
         <div className="max-w-7xl mx-auto" style={{ paddingBottom: 'var(--content-bottom-pad)' }}>
           <OtherUsersPendingNotice />
+          <HeldAdmissionsNotice />
 
           {/* ─── Superadmin: Viewing another hospital banner ─── */}
           {user?.role === 'superadmin' && viewingHospitalId && (

@@ -11,6 +11,9 @@
  *  - Every op belongs to the user who made it (userId). Replay, counts and
  *    deduplication only see the signed-in user's ops. Another user's ops stay
  *    on the phone, untouched, until that user signs in here again.
+ *  - What was recorded for a new patient waits for that admission. If the IP
+ *    number is someone else's, both are held (see heldAdmissions.ts): kept on
+ *    the phone, but left out of every list of changes to send.
  *
  * Storage strategy (iOS WKWebView fix):
  *  - @capacitor/preferences (UserDefaults on iOS) is the durable store.
@@ -23,6 +26,7 @@
  */
 
 import { Preferences } from '@capacitor/preferences';
+import { changesFor, isAdmissionOp, opPatientNumber } from './queuedAdmission';
 
 export type QueuedOpType =
   | 'upsert_patient'
@@ -46,6 +50,12 @@ export interface QueuedOp {
   userId?: string;
   /** That user's display name, so the next person can be told whose changes wait. */
   userName?: string;
+  /** The payload was changed after it was first queued (it may already have been sent once). */
+  edited?: boolean;
+  /** A new patient whose IP number is someone else's; `holder` says whose, if this user may see it. */
+  held?: { holder?: { label: string; visible: boolean } };
+  /** Recorded for a held new patient: the id of that admission. */
+  heldFor?: string;
 }
 
 export interface QueueOwner {
@@ -63,6 +73,8 @@ const MAX_QUEUE_SIZE = 500;
 export interface DeadLetterOp extends QueuedOp {
   failedAt: string;
   reason: string;
+  /** Set aside together with this admission, and retried together with it. */
+  setAsideWith?: string;
 }
 
 // ─── In-memory cache (authoritative for synchronous reads) ───────────────────
@@ -80,6 +92,7 @@ let _owner: QueueOwner | null = null;
 let _lastOwner: QueueOwner | null = null;
 
 const _isMine = (op: QueuedOp): boolean => (op.userId ?? null) === (_owner?.id ?? null);
+const _isHeld = (op: QueuedOp): boolean => !!op.held || !!op.heldFor;
 
 /**
  * Tell the queue who is signed in (null = nobody). Call on every sign-in and
@@ -211,11 +224,11 @@ function _enqueueFor(owner: QueueOwner | null, type: QueuedOpType, payload: unkn
     if (ipNo) {
       const idx = queue.findIndex(
         // Only replace this user's own queued save — never another user's.
-        op => op.type === 'upsert_patient' && op.userId === ownerId &&
+        op => op.type === 'upsert_patient' && op.userId === ownerId && !_isHeld(op) &&
               (op.payload as Record<string, unknown>)?.ipNo === ipNo,
       );
       if (idx !== -1) {
-        queue[idx] = { ...queue[idx], payload, attempts: 0, nextRetryAt: undefined };
+        queue[idx] = { ...queue[idx], payload, attempts: 0, nextRetryAt: undefined, edited: true };
         _persist(queue);
         return;
       }
@@ -240,7 +253,7 @@ function _enqueueFor(owner: QueueOwner | null, type: QueuedOpType, payload: unkn
   if (queue.length >= MAX_QUEUE_SIZE) {
     // Sort non-critical ops by queuedAt to evict the oldest one first
     const sorted = [...queue].sort((a, b) => new Date(a.queuedAt).getTime() - new Date(b.queuedAt).getTime());
-    const oldest = sorted.find(op => op.type !== 'upsert_patient') ?? queue[0];
+    const oldest = sorted.find(op => op.type !== 'upsert_patient' && !_isHeld(op)) ?? queue[0];
     const evictIdx = queue.findIndex(op => op.id === oldest.id);
     const target = oldest;
     _persistDlq([..._dlq, { ...target, failedAt: new Date().toISOString(), reason: 'queue_full' }]);
@@ -262,14 +275,39 @@ function _enqueueFor(owner: QueueOwner | null, type: QueuedOpType, payload: unkn
 /** The signed-in user's ops, sorted by seq, filtered to those due for retry. */
 export function getRetryableQueue(): QueuedOp[] {
   const now = Date.now();
-  return _cache.filter(_isMine)
-    .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
+  return getQueue()
     .filter(op => !op.nextRetryAt || new Date(op.nextRetryAt).getTime() <= now);
 }
 
-/** The signed-in user's ops, including those still waiting for a retry. */
+/** The signed-in user's ops, including those still waiting for a retry, but not the held ones. */
 export function getQueue(): QueuedOp[] {
-  return _cache.filter(_isMine).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+  return _cache.filter(op => _isMine(op) && !_isHeld(op)).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+}
+
+/** The signed-in user's held ops: new patients whose number is used, and what was recorded for them. */
+export function getHeldOps(): QueuedOp[] {
+  return _cache.filter(op => _isMine(op) && _isHeld(op));
+}
+
+/** Change the stored queue in one step. For heldAdmissions.ts; screens use the functions here. */
+export function rewriteQueue(change: (ops: QueuedOp[]) => QueuedOp[]): void {
+  _persist(change([..._cache]));
+}
+
+/** Is this patient's admission still waiting on this phone? Then the server does not know them yet. */
+export function isAdmissionWaiting(ipNo: string): boolean {
+  return getQueue().some(op => isAdmissionOp(op) && opPatientNumber(op) === ipNo);
+}
+
+/**
+ * Call before writing anything under a patient's number. While the admission
+ * is still on this phone that number may be another patient's, so nothing may
+ * be written under it (audit DATA-203). Callers queue the change or show this.
+ */
+export function assertAdmitted(ipNo: string): void {
+  if (isAdmissionWaiting(ipNo)) {
+    throw new Error('This patient\'s admission has not been sent yet. Try again when the connection is back.');
+  }
 }
 
 export function dequeue(id: string): void {
@@ -294,6 +332,22 @@ export function describeOp(op: Pick<QueuedOp, 'type' | 'payload'>): string | und
   return undefined;
 }
 
+/**
+ * Move one op to the dead-letter queue. A new patient takes along everything
+ * recorded for them: sent alone, it would be refused, or land on whoever
+ * really has the number.
+ */
+function _setAside(op: QueuedOp, reason: string): void {
+  const failedAt = new Date().toISOString();
+  const along = isAdmissionOp(op) ? changesFor(op, _cache.filter(o => !_isHeld(o))) : [];
+  _persistDlq([
+    ..._dlq, { ...op, failedAt, reason },
+    ...along.map(o => ({ ...o, failedAt, reason: 'the patient was not admitted', setAsideWith: op.id })),
+  ]);
+  const gone = new Set([op.id, ...along.map(o => o.id)]);
+  _persist(_cache.filter(o => !gone.has(o.id)));
+}
+
 export function incrementAttempts(id: string, error?: unknown): { dropped: boolean; opType?: QueuedOpType; label?: string } {
   const q = [..._cache];
   const op = q.find(o => o.id === id);
@@ -306,8 +360,7 @@ export function incrementAttempts(id: string, error?: unknown): { dropped: boole
     // Move to dead-letter queue instead of silently dropping
     const errMsg = error instanceof Error ? error.message : (error ? String(error) : '');
     const reason = errMsg ? `max_attempts_exceeded: ${errMsg}` : `max_attempts_exceeded (${MAX_ATTEMPTS})`;
-    _persistDlq([..._dlq, { ...op, failedAt: new Date().toISOString(), reason }]);
-    _persist(q.filter(o => o.id !== id));
+    _setAside(op, reason);
     return { dropped: true, opType: op.type, label };
   }
 
@@ -328,14 +381,13 @@ export function moveToDeadLetter(id: string, reason: string): { opType: QueuedOp
   const op = _cache.find(o => o.id === id);
   if (!op) return null;
   const label = describeOp(op);
-  _persistDlq([..._dlq, { ...op, failedAt: new Date().toISOString(), reason }]);
-  _persist(_cache.filter(o => o.id !== id));
+  _setAside(op, reason);
   return { opType: op.type, label };
 }
 
-/** How many unsent changes the signed-in user has. */
+/** How many unsent changes the signed-in user has (held ones have their own notice). */
 export function getQueueSize(): number {
-  return _cache.filter(_isMine).length;
+  return getQueue().length;
 }
 
 // ─── Dead-letter queue API ────────────────────────────────────────────────────
@@ -365,11 +417,21 @@ export function getMainQueueSize(): number {
   return _cache.length;
 }
 
-/** Retry a single DLQ op by re-enqueuing it and removing it from the DLQ. */
+/**
+ * Retry a DLQ op by re-enqueuing it and removing it from the DLQ. An
+ * admission and what was set aside with it always go back together.
+ */
 export function retryDeadLetterOp(id: string): void {
   const op = _dlq.find(o => o.id === id);
   if (!op) return;
-  _persistDlq(_dlq.filter(o => o.id !== id));
+  const admission = op.setAsideWith ? _dlq.find(o => o.id === op.setAsideWith) : op;
+  const group = admission
+    ? [admission, ..._dlq.filter(o => o.setAsideWith === admission.id)]
+    : [op];
+  const ids = new Set(group.map(o => o.id));
+  _persistDlq(_dlq.filter(o => !ids.has(o.id)));
   // Keep the original owner: an admin pressing Retry must not become the author.
-  _enqueueFor(op.userId ? { id: op.userId, name: op.userName } : (_owner ?? _lastOwner), op.type, op.payload);
+  for (const o of group) {
+    _enqueueFor(o.userId ? { id: o.userId, name: o.userName } : (_owner ?? _lastOwner), o.type, o.payload);
+  }
 }
