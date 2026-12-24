@@ -353,9 +353,9 @@ const App: React.FC = () => {
     if (!admittingRef.current) setIsAddPatientModalOpen(false);
   }, []);
 
-  const handleSavePatient = useCallback((patient: Patient): void | Promise<AdmitResult> => {
+  const handleSavePatient = useCallback((patient: Patient, openedAs?: Patient): void | Promise<AdmitResult> => {
     if (editingPatient) {
-      updatePatient(patient, { startedFrom: editingPatient });
+      updatePatient(patient, { startedFrom: openedAs ?? editingPatient });
       setEditingPatient(null);
       setIsAddPatientModalOpen(false);
       return undefined;

@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Capacitor } from '@capacitor/core';
 import { KeyboardAwareView } from './ui/KeyboardAwareView';
 import { Patient, Gender, PacStatus, PatientStatus, Ward, AdmissionSource } from '../types';
 import { useConfig, useAuth, usePatients } from '../contexts/AppContext';
@@ -7,7 +6,6 @@ import { holdsBed, isSameBed, parseBed } from '../src/features/beds/bed';
 import { useBedCheck } from '../src/features/beds/useBedCheck';
 import { X, Save, UserPlus, Pencil, Loader2, ScanLine, Settings2, AlertTriangle } from 'lucide-react';
 import BottomSheetPicker from './ui/BottomSheetPicker';
-import { supabase } from '../lib/supabase';
 import PatientConsentModal, { CONSENT_VERSION } from './PatientConsentModal';
 import { useComorbidityPresets } from '../hooks/useComorbidityPresets';
 import PresetEditor from './admission/PresetEditor';
@@ -20,13 +18,19 @@ import {
   UNANSWERED, allergyDraftError, allergyFields, draftFrom, restoreAllergyDraft, type AllergyDraft,
 } from '../src/features/patient/allergyAnswer';
 import type { AdmitResult } from '../src/features/admission/admission';
+import { blankAdmission, patientInForm, type AdmitFormState } from '../src/features/admission/admitForm';
+import { useSlipScan } from '../src/features/admission/useSlipScan';
+import { OTHER_RECORD_MESSAGE, isOtherRecord } from '../src/features/patient/saving/otherRecord';
 import { withTyped } from '../src/features/patient/withTyped';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  /** For a new patient this may answer later; the form stays open until it does. */
-  onSave: (patient: Patient) => void | Promise<AdmitResult>;
+  /**
+   * For a new patient this may answer later; the form stays open until it does.
+   * `openedAs`: for an edit, the record the form was opened with, under its number now.
+   */
+  onSave: (patient: Patient, openedAs?: Patient) => void | Promise<AdmitResult>;
   initialData?: Patient | null;
   /** Pre-select OPD or Casualty when opening for a new patient from the Admission List view. */
   defaultAdmissionSource?: AdmissionSource;
@@ -34,20 +38,6 @@ interface Props {
   defaultDoa?: string;
   /** Admin's currently-viewed unit — pre-fills unit and filters wards accordingly. */
   viewingUnit?: string;
-}
-
-// ─── OCR result shape returned by parse-admission-slip Edge Function ──────────
-interface OCRResult {
-  patient_name: string;
-  age: string;
-  gender: string;
-  ip_number: string;
-  date_of_admission: string; // DD/MM/YYYY
-  mobile_number: string;
-  mobile_conflict: string;
-  diagnosis: string;
-  mode_of_injury: string;
-  comorbidities: string[];
 }
 
 const MODE_OF_INJURY_OPTIONS = [
@@ -64,56 +54,6 @@ const COLORS = [
 ];
 
 const STEP_LABELS = ['Location & Identity', 'Patient Details', 'Status & Plan'];
-
-interface AdmitFormState {
-  bed: string; ward: Ward; unit: string; ipNo: string;
-  name: string; age: string; gender: Gender; mobile: string;
-  diagnosis: string; modeOfInjury: string; doa: string; procedure: string; dos: string;
-  pacStatus: PacStatus; patientStatus: PatientStatus;
-  admissionSource: 'OPD' | 'Casualty' | '';
-}
-
-// Parse DD/MM/YYYY → YYYY-MM-DD for the date input
-function parseDDMMYYYY(s: string): string | null {
-  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (!m) return null;
-  const [, dd, mm, yyyy] = m;
-  return `${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`;
-}
-
-// Compress image to ≤1200px wide, JPEG 75% — reduces a 12MP photo from ~5 MB to ~250 KB.
-// 5-second timeout guards against canvas hanging in older Android WebViews.
-async function compressImageBase64(
-  base64: string,
-  mimeType: string,
-  maxWidth = 1200,
-  quality = 0.75,
-): Promise<{ base64: string; mimeType: string }> {
-  const safeMime = mimeType?.startsWith('image/') ? mimeType : 'image/jpeg';
-  return new Promise(resolve => {
-    const fallback = () => resolve({ base64, mimeType: safeMime });
-    const timer = setTimeout(fallback, 5000);
-    const img = new Image();
-    img.onload = () => {
-      clearTimeout(timer);
-      try {
-        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
-        if (scale === 1 && safeMime === 'image/jpeg') { resolve({ base64, mimeType: safeMime }); return; }
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        if (!ctx) { resolve({ base64, mimeType: safeMime }); return; }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/jpeg', quality);
-        const compressed = dataUrl.split(',')[1];
-        resolve({ base64: compressed || base64, mimeType: 'image/jpeg' });
-      } catch { resolve({ base64, mimeType: safeMime }); }
-    };
-    img.onerror = () => { clearTimeout(timer); fallback(); };
-    img.src = `data:${safeMime};base64,${base64}`;
-  });
-}
 
 const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData, defaultAdmissionSource: requestedSource, defaultDoa, viewingUnit }) => {
   // Start from a real source only. A ward "Add patient" button once passed its
@@ -132,12 +72,15 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
   const [newIpNoValue, setNewIpNoValue] = useState('');
   const [fixIpNoBusy, setFixIpNoBusy] = useState(false);
   const [fixIpNoError, setFixIpNoError] = useState<string | null>(null);
-  // Tracks the patient's current optimistic-lock version independently of
-  // initialData (a snapshot taken when the modal opened, never refreshed).
-  // A rename bumps the DB version via trigger — if Save later sent
-  // initialData's stale value, upsertPatient's conditional update would
-  // match 0 rows and get misreported as a conflict with another user.
-  const [currentVersion, setCurrentVersion] = useState<number | undefined>(initialData?.version);
+  /**
+   * The stored record this form edits. Only opening the form and a completed
+   * "Fix IP number" may change it; no text in the form can (audit CLIN-309).
+   * The version is kept here because a rename moves it on: a save that still
+   * named the one in initialData would look like a clash with a colleague.
+   */
+  const [record, setRecord] = useState(() => initialData && { ipNo: initialData.ipNo, version: initialData.version });
+  // Counts openings, so an answer meant for an earlier one is not acted on.
+  const openings = useRef(0);
 
   const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
 
@@ -192,24 +135,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
         };
       }
     } catch { /* ignore */ }
-    return {
-      bed: '',
-      ward: defaultWard as Ward,
-      unit: defaultUnit,
-      ipNo: '',
-      name: '',
-      age: '',
-      gender: Gender.Male,
-      mobile: '',
-      diagnosis: '',
-      modeOfInjury: '',
-      doa: defaultDoa ?? todayYmd(),
-      procedure: '',
-      dos: '',
-      pacStatus: PacStatus.Pending,
-      patientStatus: PatientStatus.Review,
-      admissionSource: defaultAdmissionSource ?? '',
-    };
+    return blankAdmission({ ward: defaultWard, unit: defaultUnit, doa: defaultDoa, source: defaultAdmissionSource });
   });
 
   // Ward options scoped to the patient's own unit (the currently-selected
@@ -238,18 +164,21 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
 
   const handleFixIpNo = async () => {
     const trimmed = newIpNoValue.trim();
-    if (!trimmed || trimmed === formData.ipNo) return;
+    if (!record || !trimmed || trimmed === record.ipNo) return;
+    const opening = openings.current;
     setFixIpNoBusy(true);
     setFixIpNoError(null);
     try {
-      const newVersion = await renamePatientIpNo(formData.ipNo, trimmed);
+      const newVersion = await renamePatientIpNo(record.ipNo, trimmed);
+      if (openings.current !== opening) return;
       setFormData(prev => ({ ...prev, ipNo: trimmed }));
-      setCurrentVersion(newVersion);
+      setRecord({ ipNo: trimmed, version: newVersion });
       setShowFixIpNo(false);
     } catch (err) {
+      if (openings.current !== opening) return;
       setFixIpNoError(err instanceof Error ? err.message : 'Failed to change IP number.');
     } finally {
-      setFixIpNoBusy(false);
+      if (openings.current === opening) setFixIpNoBusy(false);
     }
   };
 
@@ -352,130 +281,42 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
     return undefined;
   }, [formData, step, selectedComorbidities, customComorbidity, allergy, initialData, isOpen]);
 
-  // ── Scan Slip (OCR) ──────────────────────────────────────────────────────────
-  const scanInputRef = useRef<HTMLInputElement>(null);
-  const [scanLoading, setScanLoading] = useState(false);
-  const [scanError, setScanError] = useState<string | null>(null);
-  // ocrValues tracks what OCR set for each field: badge shows while value matches
-  const [ocrValues, setOcrValues] = useState<Record<string, string>>({});
-  const [ocrComorbidities, setOcrComorbidities] = useState<string[]>([]);
-  const [ocrMobileConflict, setOcrMobileConflict] = useState<string | null>(null);
-  const [ocrUnrecognised, setOcrUnrecognised] = useState<string[]>([]);
-  const [showOcrBanner, setShowOcrBanner] = useState(false);
-  const [ocrFilledCount, setOcrFilledCount] = useState(0);
-
-  const handleScanBase64 = async (base64: string, mimeType: string) => {
-    // 1. Immediately blank all OCR-fillable fields so stale data from a
-    //    previous scan never shows through while the new one is loading.
-    setFormData(prev => ({
-      ...prev,
-      ipNo: '', name: '', age: '', gender: Gender.Male,
-      mobile: '', diagnosis: '', modeOfInjury: '',
-      doa: defaultDoa ?? todayYmd(),
-    }));
-    setSelectedComorbidities([]);
+  /** The slip is for someone else: nothing of the patient before may stay. */
+  const startAgain = () => {
+    setFormData(prev => blankAdmission({ ward: prev.ward, unit: prev.unit, doa: defaultDoa, source: defaultAdmissionSource }));
+    setAllergy(UNANSWERED);
     setCustomComorbidity('');
-    setStepRaw(1);
-
-    // 2. Reset OCR tracking state
-    setScanError(null);
-    setScanLoading(true);
-    setOcrValues({});
-    setOcrComorbidities([]);
-    setOcrMobileConflict(null);
-    setOcrUnrecognised([]);
-    setShowOcrBanner(false);
-
-    try {
-      // 3. Compress before upload (12 MP photo → ~250 KB)
-      const { base64: img64, mimeType: imgMime } = await compressImageBase64(base64, mimeType);
-
-      // 30-second timeout — edge function cold-starts can take ~10 s; network issues shouldn't hang forever
-      const invokePromise = supabase.functions.invoke('parse-admission-slip', {
-        body: { image: img64, mimeType: imgMime, comorbidityMap },
-      });
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Scan timed out (30 s) — check your internet connection and try again')), 30_000)
-      );
-      const { data, error } = await Promise.race([invokePromise, timeoutPromise]);
-      if (error) throw new Error(error.message ?? 'OCR service returned an error');
-
-      const r = data as OCRResult;
-
-      // 4. Apply results — form is already blank so every field can be filled
-      const filled: Record<string, string> = {};
-      const updates: Partial<AdmitFormState> = {};
-
-      if (r.ip_number)      { updates.ipNo = r.ip_number;          filled.ipNo = r.ip_number; }
-      if (r.date_of_admission) {
-        const parsed = parseDDMMYYYY(r.date_of_admission);
-        if (parsed)          { updates.doa = parsed;                filled.doa = parsed; }
-      }
-      if (r.mobile_number)  { updates.mobile = r.mobile_number;    filled.mobile = r.mobile_number; }
-      if (r.patient_name)   { updates.name = r.patient_name;       filled.name = r.patient_name; }
-      if (r.age)            { updates.age = r.age;                  filled.age = r.age; }
-      if (r.gender) {
-        const g = r.gender === 'Female' ? Gender.Female : r.gender === 'Male' ? Gender.Male : null;
-        if (g)               { updates.gender = g;                  filled.gender = g; }
-      }
-      if (r.diagnosis)      { updates.diagnosis = r.diagnosis;     filled.diagnosis = r.diagnosis; }
-      if (r.mode_of_injury) { updates.modeOfInjury = r.mode_of_injury; filled.modeOfInjury = r.mode_of_injury; }
-
-      setFormData(prev => ({ ...prev, ...updates }));
-
-      const comorbs = r.comorbidities ?? [];
-      setSelectedComorbidities(comorbs);
-      setOcrValues(filled);
-      setOcrComorbidities(comorbs);
-      setOcrMobileConflict(r.mobile_conflict || null);
-      setOcrUnrecognised(comorbs.filter(c => !comorbidityMap.some(e => e.full === c)));
-
-      const count = Object.keys(filled).length + comorbs.length;
-      setOcrFilledCount(count);
-      if (count > 0) setShowOcrBanner(true);
-
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setScanError(msg || 'Scan failed — please enter details manually.');
-    } finally {
-      setScanLoading(false);
-      if (scanInputRef.current) scanInputRef.current.value = '';
-    }
+    consentRef.current = null;
   };
 
-  const handleScanFile = async (file: File) => {
-    const base64 = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve((reader.result as string).split(',')[1] ?? (reader.result as string));
-      reader.onerror = () => reject(new Error('Failed to read file'));
-      reader.readAsDataURL(file);
-    });
-    await handleScanBase64(base64, file.type || 'image/jpeg');
-  };
-
-  const triggerScan = async () => {
-    if (Capacitor.isNativePlatform()) {
-      try {
-        const { Camera, CameraResultType, CameraSource } = await import('@capacitor/camera');
-        const photo = await Camera.getPhoto({
-          quality: 60,
-          allowEditing: false,
-          resultType: CameraResultType.Base64,
-          source: CameraSource.Prompt,
-        });
-        if (photo.base64String) {
-          // Camera native UI suspends the WebView — refresh the auth token before
-          // making any Supabase calls so a stale token doesn't block OCR or the save.
-          try { await supabase.auth.refreshSession(); } catch { /* non-fatal */ }
-          await handleScanBase64(photo.base64String, `image/${photo.format ?? 'jpeg'}`);
-        }
-        return;
-      } catch {
-        // User cancelled or camera unavailable — fall through to file input
-      }
-    }
-    scanInputRef.current?.click();
-  };
+  const {
+    scanInputRef, scanLoading, scanError, ocrValues, ocrComorbidities, ocrMobileConflict,
+    ocrUnrecognised, showOcrBanner, ocrFilledCount, setShowOcrBanner, handleScanFile, triggerScan, scanQuestion,
+  } = useSlipScan({
+    isOpen,
+    record: initialData ?? null,
+    comorbidityMap,
+    holds: () => patientInForm(formData, selectedComorbidities, customComorbidity, allergy),
+    onDifferentPatient: startAgain,
+    onStart: () => {
+      // Blank everything a slip can fill, so stale data from a previous scan
+      // never shows through while the new one is loading.
+      setFormData(prev => ({
+        ...prev,
+        ipNo: '', name: '', age: '', gender: Gender.Male,
+        mobile: '', diagnosis: '', modeOfInjury: '',
+        doa: defaultDoa ?? todayYmd(),
+      }));
+      setSelectedComorbidities([]);
+      setCustomComorbidity('');
+      setStepError(null);
+      setStepRaw(1);
+    },
+    onRead: (fields, comorbidities) => {
+      setFormData(prev => ({ ...prev, ...fields }));
+      setSelectedComorbidities(comorbidities);
+    },
+  });
 
   // OCR badge: shows when current field value still matches what OCR set
   const ScanBadge: React.FC<{ field: string; value: string }> = ({ field, value }) => {
@@ -519,6 +360,12 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
   }, [step]);
 
   useEffect(() => {
+    // An answer still on its way belongs to the form that asked, not to this one.
+    openings.current += 1;
+    setShowFixIpNo(false);
+    setFixIpNoBusy(false);
+    setFixIpNoError(null);
+    setRecord(initialData ? { ipNo: initialData.ipNo, version: initialData.version } : null);
     // Always wipe the draft when the modal closes — prevents OCR-filled data
     // from a previous patient leaking into the next new-patient session.
     if (!isOpen) {
@@ -531,13 +378,6 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
     setShowConsent(false);
     consentRef.current = null;
     setShowComorbidityPicker(false);
-    setScanError(null);
-    setScanLoading(false);
-    setOcrValues({});
-    setOcrComorbidities([]);
-    setOcrMobileConflict(null);
-    setOcrUnrecognised([]);
-    setShowOcrBanner(false);
     // Text left in these boxes is saved too, so it must never carry over to
     // the next patient.
     setCustomComorbidity('');
@@ -591,24 +431,8 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
           }
         }
       } catch { /* ignore */ }
-      setFormData({
-        bed: '',
-        ward: defaultWard,
-        unit: defaultUnit,   // already resolves to viewingUnit for admin (see above)
-        ipNo: '',
-        name: '',
-        age: '',
-        gender: Gender.Male,
-        mobile: '',
-        diagnosis: '',
-        modeOfInjury: '',
-        doa: defaultDoa ?? todayYmd(),
-        procedure: '',
-        dos: '',
-        pacStatus: PacStatus.Pending,
-        patientStatus: PatientStatus.Review,
-        admissionSource: defaultAdmissionSource ?? '',
-      });
+      // defaultUnit already resolves to viewingUnit for an admin (see above)
+      setFormData(blankAdmission({ ward: defaultWard, unit: defaultUnit, doa: defaultDoa, source: defaultAdmissionSource }));
       setSelectedComorbidities([]);
       setAllergy(UNANSWERED);
     }
@@ -658,6 +482,8 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
       else setShowConsent(true);
       return;
     }
+    const openedAs: Patient = { ...initialData, ...record };
+    if (isOtherRecord(openedAs, formData)) { setStepError(OTHER_RECORD_MESSAGE); return; }
     setIsSubmitting(true);
     const newDos = formData.dos || undefined;
     const patientData: Patient = {
@@ -666,9 +492,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
       ward: formData.ward,
       unit: (!isAdmin && user?.unit) ? user.unit : (formData.unit || undefined),
       ipNo: formData.ipNo,
-      // Overrides initialData's version — which is a snapshot from when the
-      // modal opened and never refreshes — in case "Fix IP number" bumped it.
-      version: currentVersion,
+      version: openedAs.version,
       name: formData.name,
       age: parseInt(formData.age) || 0,
       gender: formData.gender,
@@ -694,7 +518,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
     // Left alone, it is saved exactly as it was: someone without PAC rights
     // editing a phone number must not send a PAC change.
     const pacChanged = patientData.pacStatus !== pacStage(initialData);
-    onSave(pacChanged ? withPacStatus(patientData, patientData.pacStatus) : { ...patientData, pacStatus: initialData.pacStatus });
+    onSave(pacChanged ? withPacStatus(patientData, patientData.pacStatus) : { ...patientData, pacStatus: initialData.pacStatus }, openedAs);
     onClose();
   };
 
@@ -773,6 +597,8 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
               <h3 className="font-bold text-slate-800">{initialData ? 'Edit Patient Details' : 'Admit New Patient'}</h3>
             </div>
             <div className="flex items-center gap-2">
+              {/* Never in Edit: a slip could put another patient into this record. */}
+              {!initialData && (<>
               {/* Hidden file input for web/desktop */}
               <input
                 ref={scanInputRef}
@@ -785,14 +611,15 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
                 type="button"
                 title="Scan admission slip"
                 onClick={triggerScan}
-                disabled={scanLoading || isSubmitting}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+                disabled={scanLoading || isSubmitting || checkingBed}
+                className="flex items-center gap-1.5 px-2.5 min-h-[44px] bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
               >
                 {scanLoading
                   ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   : <ScanLine className="w-3.5 h-3.5" />}
                 {scanLoading ? 'Scanning…' : 'Scan Slip'}
               </button>
+              </>)}
               <button onClick={onClose} disabled={isSubmitting} className="text-slate-400 hover:text-slate-600 disabled:opacity-40" aria-label="Close modal">
                 <X className="w-5 h-5" />
               </button>
@@ -968,7 +795,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
                           <button
                             type="button"
                             onClick={handleFixIpNo}
-                            disabled={fixIpNoBusy || !newIpNoValue.trim() || newIpNoValue.trim() === formData.ipNo}
+                            disabled={fixIpNoBusy || !newIpNoValue.trim() || newIpNoValue.trim() === record?.ipNo}
                             className="flex-1 flex items-center justify-center gap-1.5 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white text-xs font-bold rounded-lg transition-colors"
                           >
                             {fixIpNoBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -1332,6 +1159,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
     </div>
 
     {bedQuestion}
+    {scanQuestion}
 
     {/* DPDP consent gate */}
     {showConsent && (
