@@ -6,27 +6,13 @@
  * button for as long as it showed. Same login and seed as smoke.spec.ts.
  */
 import { test, expect } from '@playwright/test';
-
-const EMAIL    = process.env.TEST_USER_EMAIL;
-const PASSWORD = process.env.TEST_USER_PASSWORD;
-if (!EMAIL || !PASSWORD) {
-  throw new Error('TEST_USER_EMAIL and TEST_USER_PASSWORD env vars are required — do not hardcode credentials');
-}
+import { signIn } from './helpers';
 
 test('install banner → the Add patient button moves above it', async ({ page }, info) => {
   test.skip(info.project.name !== 'iphone-webkit', 'the banner is shown on phones only');
 
   // Unlike smoke.spec.ts, the banner is NOT dismissed in advance.
-  await page.goto('/#/login');
-  await page.locator('input[type="email"]').fill(EMAIL!);
-  await page.locator('input[type="password"]').fill(PASSWORD!);
-  await page.locator('form button[type="submit"]').click();
-  await expect(page.locator('input[type="password"]')).toHaveCount(0, { timeout: 30_000 });
-  const accept = page.getByRole('button', { name: /accept & continue/i });
-  if (await accept.isVisible()) {
-    await page.getByRole('checkbox').check();
-    await accept.click();
-  }
+  await signIn(page);
 
   const fab = page.getByRole('button', { name: 'Add patient', exact: true }).filter({ visible: true }).first();
   await expect(fab).toBeVisible({ timeout: 30_000 });

@@ -20,7 +20,7 @@ import {
 interface Props {
   patient: Patient;
   canEdit: boolean;
-  onUpdate: (patient: Patient) => void;
+  onUpdate: (patient: Patient, opts?: { startedFrom?: Patient }) => void;
 }
 
 const ComorbiditiesSection: React.FC<Props> = ({ patient, canEdit, onUpdate }) => {
@@ -29,21 +29,21 @@ const ComorbiditiesSection: React.FC<Props> = ({ patient, canEdit, onUpdate }) =
   // Text still in the box. Kept here, not in ChipEditor, so Save includes it.
   const [comorbidityText, setComorbidityText] = useState('');
   const [allergy, setAllergy] = useState<AllergyDraft>(() => draftFrom(patient));
-  // The allergies as they were when editing started.
-  const [startedFrom, setStartedFrom] = useState(() => allergyText(patient));
+  // The record as it was when editing started.
+  const [startedFrom, setStartedFrom] = useState(patient);
 
   const reset = () => {
     setComorbidities(patient.comorbidities);
     setComorbidityText('');
     setAllergy(draftFrom(patient));
-    setStartedFrom(allergyText(patient));
+    setStartedFrom(patient);
   };
 
   useEffect(reset, [patient.ipNo]);
 
   const handleSave = (): string | null => {
     // A live update can bring a colleague's change while this form is open.
-    if (allergyText(patient) !== startedFrom) {
+    if (allergyText(patient) !== allergyText(startedFrom)) {
       return `Someone else changed the allergies while you were editing. Now: "${allergyText(patient)}". Cancel, then edit again.`;
     }
     const error = allergyDraftError(allergy);
@@ -52,7 +52,7 @@ const ComorbiditiesSection: React.FC<Props> = ({ patient, canEdit, onUpdate }) =
       ...patient,
       comorbidities: withTyped(comorbidities, comorbidityText),
       ...allergyFields(allergy),
-    });
+    }, { startedFrom });
     return null;
   };
 

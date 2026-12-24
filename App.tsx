@@ -353,7 +353,7 @@ const App: React.FC = () => {
 
   const handleSavePatient = useCallback((patient: Patient): void | Promise<AdmitResult> => {
     if (editingPatient) {
-      updatePatient(patient);
+      updatePatient(patient, { startedFrom: editingPatient });
       setEditingPatient(null);
       setIsAddPatientModalOpen(false);
       return undefined;

@@ -9,6 +9,7 @@ import type { Patient } from '../../../types';
 import { fetchPatientById, upsertPatient } from '../../../services/patientService';
 import { isAuthError, isRoleRefusal } from '../../../services/syncReplay';
 import { PERMISSION_DENIED_MESSAGE } from '../../../utils/permissions';
+import { withTimeout } from '../../../utils/withTimeout';
 import {
   describeHolder, isNumberTakenError, isSameAdmission, numberTakenMessage, numberUncheckedMessage, type AdmitResult,
 } from './admission';
@@ -16,16 +17,9 @@ import {
 /** How long the form waits before the admission is kept on the phone instead. */
 export const ADMIT_TIMEOUT_MS = 15_000;
 
-function withTimeout<T>(work: Promise<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('network request failed: no answer in time')), ADMIT_TIMEOUT_MS);
-    work.then(resolve, reject).finally(() => clearTimeout(timer));
-  });
-}
-
 export async function sendAdmission(patient: Patient, userUnit?: string): Promise<AdmitResult> {
   try {
-    const version = await withTimeout(upsertPatient(patient));
+    const version = await withTimeout(upsertPatient(patient), ADMIT_TIMEOUT_MS);
     return { status: 'saved', patient: { ...patient, version: version ?? patient.version } };
   } catch (err) {
     if (isNumberTakenError(err)) return readClash(patient, userUnit);
@@ -39,7 +33,7 @@ export async function sendAdmission(patient: Patient, userUnit?: string): Promis
 async function readClash(patient: Patient, userUnit?: string): Promise<AdmitResult> {
   let stored: Patient | null;
   try {
-    stored = await withTimeout(fetchPatientById(patient.ipNo, patient.hospitalId ?? undefined));
+    stored = await withTimeout(fetchPatientById(patient.ipNo, patient.hospitalId ?? undefined), ADMIT_TIMEOUT_MS);
   } catch (err) {
     console.error('[Admission] could not check who has the number:', err);
     return { status: 'refused', message: numberUncheckedMessage(patient.ipNo) };

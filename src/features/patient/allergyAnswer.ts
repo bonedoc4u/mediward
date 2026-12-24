@@ -25,12 +25,6 @@ export function allergyText(p: AllergyRecord): string {
   return answer === 'none' ? 'No known drug allergies' : 'Allergies not recorded';
 }
 
-/** Would saving `local` remove an allergy that `stored` has? */
-export function wouldLoseAllergy(local: AllergyRecord, stored: AllergyRecord): boolean {
-  const kept = allergyList(local).map(a => a.toLowerCase());
-  return allergyList(stored).some(a => !kept.includes(a.toLowerCase()));
-}
-
 // ─── What a form holds while someone is answering ───
 
 export interface AllergyDraft {

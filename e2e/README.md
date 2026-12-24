@@ -1,7 +1,8 @@
 # Browser smoke tests (Playwright)
 
-Three tests of what a ward round depends on: **sign in**, **admit a patient**,
-**save a round note** (`smoke.spec.ts`). Each runs twice:
+Tests of what a ward round depends on: **sign in**, **admit a patient**,
+**save a round note** (`smoke.spec.ts`), and two people changing one patient at
+the same time or with one phone offline (`twoPeople.spec.ts`). Each runs twice:
 
 | Project         | Engine                     | Screen          |
 |-----------------|----------------------------|-----------------|

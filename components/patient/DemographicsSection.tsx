@@ -13,7 +13,7 @@ import BottomSheetPicker from '../ui/BottomSheetPicker';
 interface Props {
   patient: Patient;
   canEdit: boolean;
-  onUpdate: (patient: Patient) => void;
+  onUpdate: (patient: Patient, opts?: { startedFrom?: Patient }) => void;
 }
 
 const INPUT =
@@ -39,9 +39,12 @@ const toDraft = (p: Patient): Draft => ({
 
 const DemographicsSection: React.FC<Props> = ({ patient, canEdit, onUpdate }) => {
   const [draft, setDraft] = useState<Draft>(() => toDraft(patient));
+  // The record as it was when editing started.
+  const [startedFrom, setStartedFrom] = useState(patient);
+  const reset = () => { setDraft(toDraft(patient)); setStartedFrom(patient); };
 
   // Reset the draft when a different patient is shown (sheet reuse / navigation).
-  useEffect(() => { setDraft(toDraft(patient)); }, [patient.ipNo]);
+  useEffect(reset, [patient.ipNo]);
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft(d => ({ ...d, [key]: value }));
@@ -57,7 +60,7 @@ const DemographicsSection: React.FC<Props> = ({ patient, canEdit, onUpdate }) =>
       mobile: draft.mobile.trim(),
       modeOfInjury: draft.modeOfInjury.trim() || undefined,
       admissionSource: draft.admissionSource || undefined,
-    });
+    }, { startedFrom });
     return null;
   };
 
@@ -67,7 +70,8 @@ const DemographicsSection: React.FC<Props> = ({ patient, canEdit, onUpdate }) =>
       icon={<User className="w-3.5 h-3.5" />}
       canEdit={canEdit}
       onSave={handleSave}
-      onCancel={() => setDraft(toDraft(patient))}
+      onEdit={reset}
+      onCancel={reset}
       view={
         <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
           <Field label="Name" value={patient.name} />

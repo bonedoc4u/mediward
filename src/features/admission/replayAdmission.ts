@@ -8,7 +8,9 @@
 import type { Patient } from '../../../types';
 import { fetchPatientById, upsertPatient } from '../../../services/patientService';
 import { NumberTakenError } from '../../../services/heldAdmissions';
-import { resolveSaveConflict } from '../../../utils/saveConflict';
+import { mergeEdit } from '../patient/saving/mergeEdit';
+import { fieldsOf, unknownEdit } from '../patient/saving/patientEdit';
+import { rowOf } from '../patient/saving/sendPatientEdit';
 import { describeHolder, isNumberTakenError, isSameAdmission } from './admission';
 
 /**
@@ -28,10 +30,13 @@ export async function replayAdmission(patient: Patient, edited: boolean, userUni
   if (!isSameAdmission(patient, stored)) throw new NumberTakenError(describeHolder(stored, userUnit));
   if (!edited) return stored.version;
 
-  const outcome = await resolveSaveConflict(patient, async () => stored);
-  // Version 1 means nobody has touched it since our own first send.
-  if (outcome.kind === 'conflict' && stored.version !== 1) {
+  // Version 1 means nobody has touched it since our own first send. Otherwise
+  // it is not known which differences are ours: never take over a colleague's.
+  if (stored.version === 1) return upsertPatient({ ...patient, version: 1, updatedAt: stored.updatedAt });
+  const { write, clashes } = mergeEdit(unknownEdit(rowOf(patient)), rowOf(stored));
+  if (clashes.length > 0) {
     throw new Error(`${patient.name}: offline edit not applied — record was changed on another device.`);
   }
-  return upsertPatient({ ...patient, version: stored.version, updatedAt: stored.updatedAt });
+  const columns = Object.keys(write);
+  return columns.length === 0 ? stored.version : upsertPatient({ ...stored, ...fieldsOf(write) }, false, columns);
 }

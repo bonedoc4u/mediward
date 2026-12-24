@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { useApp, useConfig } from '../contexts/AppContext';
-import { PatientStatus } from '../types';
+import { PatientStatus, type Patient } from '../types';
 import { patientStatusLabel } from '../src/features/patient/statusLabel';
 import { can } from '../utils/permissions';
 import { getLabTrend, needsPac, pacStage, isPendingSurgicalCandidate, wardOptionsForPatient, isShortDiagnosisCode } from '../utils/calculations';
@@ -94,6 +94,8 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
   const [showReferral,         setShowReferral]          = useState(false);
   const [activeTab,            setActiveTab]             = useState<'overview' | 'medications' | 'nursing' | 'io' | 'transfusion' | 'wound'>('overview');
   const [editingDate,          setEditingDate]           = useState<'doa' | 'dos' | null>(null);
+  // The record as it was when the date sheet was opened.
+  const [dateFrom,             setDateFrom]              = useState<Patient | undefined>();
   const [diagExpanded,         setDiagExpanded]          = useState(false);
   const [showMoveBed,          setShowMoveBed]           = useState(false);
 
@@ -124,12 +126,17 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
   // Inline-editable fields — save on blur
   const [editDiagnosis, setEditDiagnosis] = useState('');
   const [editProcedure, setEditProcedure] = useState('');
+  // The record as it was when typing began; null while nobody is typing. The
+  // fields follow a colleague's change, except the one being typed in.
+  const typingFrom = useRef<Patient | null>(null);
+  const startTyping = () => { typingFrom.current = patient ?? null; };
+  useEffect(() => { typingFrom.current = null; }, [patient?.ipNo]);
   useEffect(() => {
-    if (patient) {
+    if (patient && !typingFrom.current) {
       setEditDiagnosis(patient.diagnosis);
       setEditProcedure(patient.procedure ?? '');
     }
-  }, [patient?.ipNo]);
+  }, [patient?.ipNo, patient?.diagnosis, patient?.procedure]);
 
   // Audit log: opening a patient's full record is a read of PHI and should
   // leave a trail, same as every create/update/delete already does. Keyed on
@@ -162,6 +169,8 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
   const pacBadge           = PAC_BADGE[pacStage(patient)] ?? PAC_BADGE['PAC Pending'];
   const isDiagCode         = isShortDiagnosisCode(patient.diagnosis);
   const moveBedWardOptions = wardOptionsForPatient(wards, patient.unit);
+
+  const openDate = (which: 'doa' | 'dos') => { setDateFrom(patient); setEditingDate(which); };
 
   const handleDischarge = () => {
     updatePatient({ ...patient, patientStatus: PatientStatus.Discharged, dod: todayYmd() });
@@ -335,9 +344,12 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
                   value={isDiagCode && !diagExpanded ? '' : editDiagnosis}
                   placeholder={isDiagCode && !diagExpanded ? 'Tap code to expand…' : 'Enter diagnosis'}
                   onChange={e => setEditDiagnosis(e.target.value)}
+                  onFocus={startTyping}
                   onBlur={() => {
-                    if (editDiagnosis.trim() && editDiagnosis !== patient.diagnosis) {
-                      updatePatient({ ...patient, diagnosis: editDiagnosis.trim() });
+                    const startedFrom = typingFrom.current ?? patient;
+                    typingFrom.current = null;
+                    if (editDiagnosis.trim() && editDiagnosis !== startedFrom.diagnosis) {
+                      updatePatient({ ...patient, diagnosis: editDiagnosis.trim() }, { startedFrom });
                     } else {
                       setEditDiagnosis(patient.diagnosis);
                     }
@@ -362,10 +374,15 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
               <input
                 value={editProcedure}
                 onChange={e => setEditProcedure(e.target.value)}
+                onFocus={startTyping}
                 onBlur={() => {
+                  const startedFrom = typingFrom.current ?? patient;
+                  typingFrom.current = null;
                   const trimmed = editProcedure.trim();
-                  if (trimmed !== (patient.procedure ?? '')) {
-                    updatePatient({ ...patient, procedure: trimmed || undefined });
+                  if (trimmed !== (startedFrom.procedure ?? '')) {
+                    updatePatient({ ...patient, procedure: trimmed || undefined }, { startedFrom });
+                  } else {
+                    setEditProcedure(patient.procedure ?? '');
                   }
                 }}
                 className="w-full text-[18px] font-semibold text-ink bg-transparent border-b border-transparent hover:border-line focus:border-accent focus:bg-accent-soft/40 outline-none py-0.5 transition-colors leading-snug placeholder:text-ink-faint placeholder:text-sm placeholder:font-normal"
@@ -434,14 +451,14 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
           <p className="text-[10px] font-bold uppercase tracking-widest text-ink-faint mb-2">Dates</p>
           <div className="flex gap-2">
             <button
-              onClick={() => canEdit && setEditingDate('doa')}
+              onClick={() => canEdit && openDate('doa')}
               className="flex-1 flex flex-col px-2 py-1.5 bg-surface hover:bg-accent-soft border border-line hover:border-accent rounded-xl transition-colors text-left group"
             >
               <span className="text-[9px] font-bold uppercase tracking-wider text-ink-faint group-hover:text-accent-fg">DOA</span>
               <span className="text-[11px] font-semibold font-mono text-ink leading-none mt-0.5">{formatDateChip(patient.doa)}</span>
             </button>
             <button
-              onClick={() => canEdit && setEditingDate('dos')}
+              onClick={() => canEdit && openDate('dos')}
               className="flex-1 flex flex-col px-2 py-1.5 bg-surface hover:bg-accent-soft border border-line hover:border-accent rounded-xl transition-colors text-left group"
             >
               <span className="text-[9px] font-bold uppercase tracking-wider text-ink-faint group-hover:text-accent-fg">DOS</span>
@@ -757,7 +774,7 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
         <MoveBedSheet
           patient={patient}
           wardOptions={moveBedWardOptions.map(w => w.name)}
-          onSave={(bed, ward) => updatePatient({ ...patient, bed, ward })}
+          onSave={(bed, ward, startedFrom) => updatePatient({ ...patient, bed, ward }, { startedFrom })}
           onClose={() => setShowMoveBed(false)}
         />
       )}
@@ -771,9 +788,10 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
             editingDate === 'doa'
               ? { ...patient, doa: val || undefined } as Parameters<typeof updatePatient>[0]
               : withSurgeryDate(patient, val),
+            { startedFrom: dateFrom },
           )}
           // DOA is required; only a DOS set by mistake can be cleared.
-          onClear={editingDate === 'dos' ? () => updatePatient(withoutSurgeryDate(patient)) : undefined}
+          onClear={editingDate === 'dos' ? () => updatePatient(withoutSurgeryDate(patient), { startedFrom: dateFrom }) : undefined}
           clearConfirm="Clear the date of surgery? The post-op day count will stop."
           onClose={() => setEditingDate(null)}
         />
