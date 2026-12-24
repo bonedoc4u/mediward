@@ -4,7 +4,7 @@
  * sends only what was changed, one save at a time per patient, and keeps it
  * on the phone when the server cannot be reached.
  */
-import { useCallback, useRef, useState, type RefObject } from 'react';
+import { useCallback, useRef, type RefObject } from 'react';
 import type { AuthUser, Patient } from '../../../../types';
 import { describePatientChange, fetchPatientById } from '../../../../services/patientService';
 import { keepOnly, queuePatientSave, readQueuedPatientSave, waitingSave } from '../../../../services/patientSaveQueue';
@@ -18,8 +18,8 @@ import { canChangePatient, PERMISSION_DENIED_MESSAGE } from '../../../../utils/p
 import { sanitizeInput } from '../../../../utils/sanitize';
 import { patientGoneError, patientGoneMessage, saveUnreachableMessage } from '../../../../utils/saveConflict';
 import { toast } from '../../../../utils/toast';
+import { answerClash, askAbout, ClashError, type Choice, type Clash } from '../clash/clashStore';
 import { inOrder } from './inOrder';
-import { keepMine } from './mergeEdit';
 import { changedColumns, markSent, unknownEdit, type PatientEdit } from './patientEdit';
 import { rowOf, sendPatientEdit, type SendOutcome } from './sendPatientEdit';
 import { same } from './same';
@@ -35,12 +35,6 @@ export interface UpdateOptions {
    */
   startedFrom?: Patient;
 }
-
-export interface ConcurrentEditConflict {
-  localPatient: Patient;
-  remotePatient: Patient;
-}
-interface OpenConflict extends ConcurrentEditConflict { edit: PatientEdit; clashes: string[] }
 
 interface Deps {
   user: AuthUser | null;
@@ -60,7 +54,6 @@ const isDischarge = (p: Patient) => p.patientStatus === 'Discharged';
 export function usePatientSaving({
   user, userRef, patientsRef, changeList, refuse, refreshList, sendWaiting, onSessionExpired,
 }: Deps) {
-  const [conflict, setConflict] = useState<OpenConflict | null>(null);
   // Our own saves, per patient: `from` → `to` with nobody else's in between. An
   // edit made while the one before it was on its way still names the old version.
   const ownVersions = useRef(new Map<string, { from: number; to: number }>());
@@ -128,10 +121,9 @@ export function usePatientSaving({
         // The replay reads the record again, so it cannot overwrite anyone.
         keep(saveUnreachableMessage(patient.name), markSent(edit));
       } else {
-        setConflict({
-          localPatient: showEdit(outcome.remote, outcome.rest), remotePatient: outcome.remote,
-          edit: outcome.rest, clashes: outcome.clashes,
-        });
+        // Show what is really stored; the user's own version is in the question.
+        changeList(prev => applyPatientUpdate(prev, outcome.remote));
+        askAbout(outcome);
       }
     } catch (err) {
       console.error('[Patients] updatePatient failed:', err);
@@ -199,26 +191,19 @@ export function usePatientSaving({
       if (outcome.kind === 'saved') { dequeue(op.id); return; }
       if (outcome.kind === 'gone') throw patientGoneError(who);
       if (outcome.kind === 'unreachable') throw new Error('network request failed: could not check the record before saving');
-      keepOnly(op.id, outcome.rest);
-      throw new Error(`${who}: offline edit not applied — record was changed on another device.`);
+      changeList(prev => applyPatientUpdate(prev, outcome.remote));
+      throw new ClashError(outcome);
     });
-  }, [send, userRef]);
+  }, [send, userRef, changeList]);
 
-  const resolveConcurrentEdit = useCallback((choice: 'local' | 'remote') => {
-    if (!conflict) return;
-    const { localPatient, remotePatient, edit, clashes } = conflict;
-    const { ipNo } = remotePatient;
-    setConflict(null);
-    if (choice === 'local') {
-      // Not blindly: if someone saves again meanwhile, the user is asked again.
-      const mine = keepMine(edit, rowOf(remotePatient), clashes);
-      changeOne(ipNo, p => showEdit(p, mine));
-      void inOrder(ipNo, () => sendNow(localPatient, mine, true));
-    } else {
-      changeList(prev => applyPatientUpdate(prev, remotePatient));
-      toast.success(`Showing latest version of ${remotePatient.name}.`);
-    }
-  }, [conflict, changeOne, changeList, sendNow]);
+  /** The user chose, for everything that two people changed (see ClashDialog). */
+  const answerQuestion = useCallback((clash: Clash, choices: Record<string, Choice>) => {
+    const edit = answerClash(clash.id, choices);
+    if (!edit) { refreshList(); return; }
+    changeOne(clash.patient.ipNo, p => showEdit(p, edit));
+    if (!navigator.onLine) toast.warning('Saved locally — will sync when online.');
+    sendWaiting();
+  }, [changeOne, refreshList, sendWaiting]);
 
-  return { updatePatient, replayPatientSave, revertAfterRefusal, concurrentEditConflict: conflict, resolveConcurrentEdit };
+  return { updatePatient, replayPatientSave, answerQuestion };
 }

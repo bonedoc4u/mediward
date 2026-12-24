@@ -57,7 +57,9 @@ import { NetworkBanner } from './components/NetworkBanner';
 import PwaInstallBanner from './components/PwaInstallBanner';
 import SwUpdateBanner from './components/SwUpdateBanner';
 import ClinicalDisclaimer, { hasAcceptedDisclaimer, hasAcceptedDisclaimerRemote, markDisclaimerAccepted } from './components/ClinicalDisclaimer';
-import ConcurrentEditModal from './components/ConcurrentEditModal';
+import ClashDialog from './src/features/patient/clash/ClashDialog';
+import ClashNotice from './src/features/patient/clash/ClashNotice';
+import { useClashQuestions } from './src/features/patient/clash/useClashQuestions';
 import LegalPage from './components/LegalPage';
 import { PHONE_TAB_IDS } from './src/features/nav/phoneTabs';
 
@@ -228,7 +230,7 @@ const App: React.FC = () => {
     patients, isLoadingPatients, updatePatient, addPatient, deletePatient,
     addLabResult, loadPatientLabs, addInvestigation, deleteInvestigation,
     hasMore, isLoadingMore, loadMorePatients, saveRound,
-    concurrentEditConflict, resolveConcurrentEdit, realtimeStatus,
+    answerQuestion, realtimeStatus,
   } = usePatients();
   const {
     currentView, navigateTo, navParams,
@@ -418,6 +420,8 @@ const App: React.FC = () => {
   // On return to a list view, briefly highlight the row of the patient just viewed.
   const highlightIpNo = useReturnHighlight(!isLoadingPatients);
 
+  const { waiting: waitingClashes, open: openClash, decideLater, reopen: reopenClash } = useClashQuestions();
+
   // ─── Capacitor native hooks ───
   useEffect(() => {
     // Set status bar to light text on dark background (matches dark header)
@@ -427,8 +431,8 @@ const App: React.FC = () => {
     // Android hardware back button handler
     const subscription = CapApp.addListener('backButton', () => {
       // Priority: close overlays first (highest → lowest), then navigate, then exit
-      if (concurrentEditConflict) {
-        resolveConcurrentEdit('remote'); // dismiss conflict = keep server version
+      if (openClash) {
+        decideLater(); // decides nothing: the question stays on the phone
         return;
       }
       // Lightbox (fullscreen X-ray/report viewer) manages its own open/close
@@ -465,7 +469,7 @@ const App: React.FC = () => {
     return () => {
       subscription.then(h => h.remove()).catch(() => {});
     };
-  }, [concurrentEditConflict, resolveConcurrentEdit, isMobileMenuOpen, isAddPatientModalOpen, isPatientSheetOpen, currentView, setIsMobileMenuOpen, navigateTo]);
+  }, [openClash, decideLater, isMobileMenuOpen, isAddPatientModalOpen, isPatientSheetOpen, currentView, setIsMobileMenuOpen, navigateTo]);
 
   // Group nav items by section — filter Team Settings to admin only
   const navSections = useMemo(() => {
@@ -902,6 +906,7 @@ const App: React.FC = () => {
         <div className="max-w-7xl mx-auto" style={{ paddingBottom: 'var(--content-bottom-pad)' }}>
           <OtherUsersPendingNotice />
           <HeldAdmissionsNotice />
+          <ClashNotice waiting={waitingClashes} onOpen={reopenClash} />
 
           {/* ─── Superadmin: Viewing another hospital banner ─── */}
           {user?.role === 'superadmin' && viewingHospitalId && (
@@ -1049,15 +1054,15 @@ const App: React.FC = () => {
       </nav>
       )}
 
-      {/* ─── Concurrent Edit Conflict Modal ─── */}
-      {concurrentEditConflict && (
-        <ConcurrentEditModal
-          key={concurrentEditConflict.localPatient.ipNo}
-          conflict={concurrentEditConflict}
-          onResolve={resolveConcurrentEdit}
+      {/* ─── Two people changed the same thing ─── */}
+      {openClash && (
+        <ClashDialog
+          key={openClash.id}
+          clash={openClash}
+          onSave={choices => answerQuestion(openClash, choices)}
+          onLater={decideLater}
         />
       )}
-
 
       {/* ─── SW Update Banner ─── */}
       <SwUpdateBanner />

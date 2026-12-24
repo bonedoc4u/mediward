@@ -52,7 +52,8 @@ import { drainQueue, replaySimpleOp, isSimpleOp, isAuthError } from '../services
 import { can, deniedMessage, PERMISSION_DENIED_MESSAGE } from '../utils/permissions';
 import { readQueuedPatientSave } from '../services/patientSaveQueue';
 import { shouldRefreshOnResume } from '../utils/saveConflict';
-import { usePatientSaving, type ConcurrentEditConflict, type UpdateOptions } from '../src/features/patient/saving/usePatientSaving';
+import { ClashError, type Choice, type Clash } from '../src/features/patient/clash/clashStore';
+import { usePatientSaving, type UpdateOptions } from '../src/features/patient/saving/usePatientSaving';
 import {
   registerServiceWorker,
   checkAndNotifyAlerts,
@@ -77,7 +78,6 @@ export type RoundSaveResult =
   | { status: 'conflict'; server: RoundNoteStamp };
 
 // ─── Context Shape ───
-export type { ConcurrentEditConflict };
 
 export type FullListStatus = 'loading' | 'ready' | 'failed';
 
@@ -151,10 +151,8 @@ interface PatientContextType {
   ) => Promise<RoundSaveResult>;
   /** Insert a new vitals observation to the normalized table + update local state. */
   addVitalSign: (patientIpNo: string, vital: Omit<VitalSigns, 'id'>) => Promise<void>;
-  /** Non-null when a concurrent edit conflict needs user resolution. */
-  concurrentEditConflict: ConcurrentEditConflict | null;
-  /** Resolve a concurrent edit: 'local' force-saves the user's version, 'remote' discards it. */
-  resolveConcurrentEdit: (choice: 'local' | 'remote') => void;
+  /** The user chose between their own change and a colleague's (see ClashDialog). */
+  answerQuestion: (clash: Clash, choices: Record<string, Choice>) => void;
   /** Realtime connection status for UI indicators. */
   realtimeStatus: 'connected' | 'reconnecting' | 'disconnected';
   /** Force an immediate reconnect — useful for the manual Retry button in RoundMode. */
@@ -566,7 +564,14 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
             ? qp
             : { ...qp, hospitalId: userRef.current?.hospitalId };
           if (isAdmissionOp(op)) {
-            const version = await replayAdmission(withHid, !!op.edited, userRef.current?.unit);
+            const version = await replayAdmission(withHid, !!op.edited, userRef.current?.unit).catch(err => {
+              // The patient is on the server: from here on the list shows that record.
+              if (err instanceof ClashError) {
+                const { remote } = err.found;
+                setPatients(prev => applyPatientUpdate(prev, remote) ?? prev);
+              }
+              throw err;
+            });
             // Without the version the next edit would be sent as a new patient again.
             setPatients(prev => prev.map(p => (p.ipNo === withHid.ipNo && p.version == null ? { ...p, version } : p)));
             if (userRef.current) {
@@ -637,7 +642,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
         // Only when this replay saved something and set nothing aside: "all
         // synced" next to a "was not saved" message contradicts it. (Two
         // replays can overlap at start-up; the second one saves nothing.)
-        if (result.synced > 0 && result.dropped.length === 0 && result.held.length === 0) toast.success('All offline changes synced');
+        if (result.synced > 0 && result.dropped.length === 0 && result.held.length === 0 && result.asked === 0) toast.success('All offline changes synced');
         if (await refreshListRef.current()) {
           // Notify other open tabs that a sync just completed
           try {
@@ -931,7 +936,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const sendWaiting = useCallback(() => { void quietSyncRef.current(); }, []);
   const onSessionExpired = useCallback(() => setSessionExpired(true), []);
   const {
-    updatePatient, replayPatientSave, concurrentEditConflict, resolveConcurrentEdit,
+    updatePatient, replayPatientSave, answerQuestion,
   } = usePatientSaving({
     user, userRef, patientsRef, changeList, refuse, refreshList, sendWaiting, onSessionExpired,
   });
@@ -1261,8 +1266,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     fetchEmergencyPatient,
     saveRound,
     addVitalSign,
-    concurrentEditConflict,
-    resolveConcurrentEdit,
+    answerQuestion,
     realtimeStatus,
     forceReconnect,
     sessionExpired,
@@ -1271,7 +1275,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     hasMore, isLoadingMore, loadMorePatients,
     fullListStatus, loadAllPatients, updatePatient, addSurgery, addPatient, sendHeldAdmission, mergeHeldIntoExisting, deletePatient,
     renamePatientIpNo, addLabResult, loadPatientLabs, addInvestigation, deleteInvestigation, getPatient,
-    fetchEmergencyPatient, saveRound, addVitalSign, concurrentEditConflict, resolveConcurrentEdit,
+    fetchEmergencyPatient, saveRound, addVitalSign, answerQuestion,
     realtimeStatus, forceReconnect, sessionExpired,
   ]);
 

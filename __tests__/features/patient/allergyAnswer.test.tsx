@@ -25,7 +25,6 @@ vi.mock('jspdf', () => ({ jsPDF: vi.fn() }));
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false } }));
 
 import AddPatientModal from '../../../components/AddPatientModal';
-import ConcurrentEditModal from '../../../components/ConcurrentEditModal';
 import ComorbiditiesSection from '../../../components/patient/ComorbiditiesSection';
 import StickyPatientHeader from '../../../components/patient/StickyPatientHeader';
 import PatientCard from '../../../src/features/ward/PatientCard';
@@ -240,15 +239,5 @@ describe('saving and loading', () => {
     expect(patientToRow(p({ noKnownAllergies: undefined })).no_known_allergies).toBe(false);
     expect(patientToRow(p({ noKnownAllergies: true, drugAllergies: ['Penicillin'] })).no_known_allergies).toBe(false);
     expect(parsePatientRow({ ...patientToRow(p({ noKnownAllergies: true })) }).noKnownAllergies).toBe(true);
-  });
-});
-
-describe('a phone with old data', () => {
-  it('the window names the allergy that would be lost', () => {
-    render(<ConcurrentEditModal onResolve={() => {}} conflict={{
-      localPatient: p({ noKnownAllergies: true }), remotePatient: p({ drugAllergies: ['Penicillin'] }),
-    }} />);
-    expect(screen.getByText('No known drug allergies')).toBeInTheDocument();
-    expect(screen.getByText('Allergy: Penicillin')).toBeInTheDocument();
   });
 });

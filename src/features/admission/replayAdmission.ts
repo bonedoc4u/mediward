@@ -8,9 +8,9 @@
 import type { Patient } from '../../../types';
 import { fetchPatientById, upsertPatient } from '../../../services/patientService';
 import { NumberTakenError } from '../../../services/heldAdmissions';
-import { mergeEdit } from '../patient/saving/mergeEdit';
-import { fieldsOf, unknownEdit } from '../patient/saving/patientEdit';
-import { rowOf } from '../patient/saving/sendPatientEdit';
+import { ClashError } from '../patient/clash/clashStore';
+import { unknownEdit } from '../patient/saving/patientEdit';
+import { rowOf, sendPatientEdit } from '../patient/saving/sendPatientEdit';
 import { describeHolder, isNumberTakenError, isSameAdmission } from './admission';
 
 /**
@@ -33,10 +33,10 @@ export async function replayAdmission(patient: Patient, edited: boolean, userUni
   // Version 1 means nobody has touched it since our own first send. Otherwise
   // it is not known which differences are ours: never take over a colleague's.
   if (stored.version === 1) return upsertPatient({ ...patient, version: 1, updatedAt: stored.updatedAt });
-  const { write, clashes } = mergeEdit(unknownEdit(rowOf(patient)), rowOf(stored));
-  if (clashes.length > 0) {
-    throw new Error(`${patient.name}: offline edit not applied — record was changed on another device.`);
-  }
-  const columns = Object.keys(write);
-  return columns.length === 0 ? stored.version : upsertPatient({ ...stored, ...fieldsOf(write) }, false, columns);
+  const outcome = await sendPatientEdit({
+    patient: stored, edit: unknownEdit(rowOf(patient)), direct: false, hospitalId: patient.hospitalId ?? undefined,
+  });
+  if (outcome.kind === 'saved') return outcome.version;
+  if (outcome.kind === 'clash') throw new ClashError(outcome);
+  throw new Error('network request failed: could not check the record before saving');
 }

@@ -64,6 +64,7 @@ vi.mock('../../utils/capacitorInit', () => ({ hapticSuccess: vi.fn() }));
 
 import { PatientProvider, usePatients } from '../../contexts/PatientContext';
 import { patientToRow } from '../../services/patientService';
+import { getClashes, type Choice } from '../../src/features/patient/clash/clashStore';
 import { clearMainQueue, clearDeadLetterQueue, enqueue, getQueue, setQueueOwner } from '../../services/syncQueue';
 
 const start = {
@@ -148,7 +149,11 @@ describe('one phone offline', () => {
     await reconnect();
     expect(server.row.discharge_summary).toEqual({ advice: 'Rest' });
     expect(orders()).toEqual(['t1', 'B', 'A']);
-    expect(getQueue()).toHaveLength(1);             // the rest waits; nobody's work was overwritten
+    expect(getQueue()).toHaveLength(0);
+    expect(getClashes()[0].groups).toEqual(['discharge']);   // asked; nobody's work was overwritten
+    await answer('theirs');
+    expect(getClashes()).toEqual([]);
+    expect(server.row.discharge_summary).toEqual({ advice: 'Rest' });
   });
 });
 
@@ -173,7 +178,7 @@ describe('both online', () => {
     expect(server.row).toMatchObject({ diagnosis: 'Two', bed: '02' });
     expect(orders()).toEqual(['t1', 'A']);
     expect(server.sent).toEqual([['diagnosis'], ['diagnosis'], ['todos'], ['bed']]);
-    expect(ctx.concurrentEditConflict).toBeNull();
+    expect(getClashes()).toEqual([]);
     expect(mine()).toMatchObject({ diagnosis: 'Two', bed: '02', version: 9 });
   });
 
@@ -185,17 +190,77 @@ describe('both online', () => {
     await settled();
     expect(server.row).toMatchObject({ mobile: '9111111111', bed: '09', drug_allergies: ['Penicillin'] });
   });
+});
 
-  it('asks when both changed the diagnosis; "mine" then saves only the diagnosis', async () => {
-    colleague({ diagnosis: 'Theirs', mobile: '9222222222' });
-    await act(async () => edit({ diagnosis: 'Mine', todos: [...mine().todos, order('A')] }));
+const answer = async (choice: Choice) => {
+  await act(async () => { const [c] = getClashes(); ctx.answerQuestion(c, Object.fromEntries(c.groups.map(g => [g, choice]))); });
+  await settled();
+};
+
+describe('both changed the same thing', () => {
+  const clash = async () => {
+    colleague({ diagnosis: 'Theirs', bed: '09' });
+    await act(async () => edit({ diagnosis: 'Mine', mobile: '9111111111', todos: [...mine().todos, order('A')] }));
     await settled();
-    expect(server.row.diagnosis).toBe('Theirs');
+  };
+
+  it('asks, and meanwhile shows and keeps what is stored', async () => {
+    await clash();
+    expect(server.row).toMatchObject({ diagnosis: 'Theirs', mobile: '9000000000' });
     expect(orders()).toEqual(['t1', 'A']);          // a new order does not wait for the answer
-    expect(ctx.concurrentEditConflict).toMatchObject({ localPatient: { diagnosis: 'Mine' }, remotePatient: { diagnosis: 'Theirs' } });
-    await act(async () => ctx.resolveConcurrentEdit('local'));
-    await settled();
-    expect(server.row).toMatchObject({ diagnosis: 'Mine', mobile: '9222222222' });
-    expect(ctx.concurrentEditConflict).toBeNull();
+    expect(mine()).toMatchObject({ diagnosis: 'Theirs', bed: '09' });
+    expect(getClashes()).toMatchObject([{ groups: ['diagnosis'] }]);
+    expect(getQueue()).toHaveLength(0);             // it is not retried, and cannot end in the failed list
+  });
+
+  it.each([['mine', 'Mine'], ['theirs', 'Theirs']] as const)('"%s" decides only the diagnosis', async (choice, diagnosis) => {
+    await clash();
+    await answer(choice);
+    expect(server.row).toMatchObject({ diagnosis, mobile: '9111111111', bed: '09' });
+    expect(mine()).toMatchObject({ diagnosis, mobile: '9111111111', bed: '09' });
+    expect(getClashes()).toEqual([]);
+  });
+
+  it('answered without signal: the choice waits and is sent later', async () => {
+    await clash();
+    server.online = false;
+    await answer('mine');
+    expect(getQueue()).toHaveLength(1);
+    await reconnect();
+    expect(server.row.diagnosis).toBe('Mine');
+  });
+
+  it('asks again if someone saved between the question and the answer', async () => {
+    await clash();
+    colleague({ diagnosis: 'Third' });
+    await answer('mine');
+    expect(server.row.diagnosis).toBe('Third');
+    expect(getClashes()).toMatchObject([{ server: { diagnosis: 'Third' } }]);
+  });
+
+  it('other edits of the patient go through while the question waits', async () => {
+    await clash();
+    await act(async () => edit({ comorbidities: ['DM'] })); await settled();
+    expect(server.row.comorbidities).toEqual(['DM']);
+    expect(getClashes()).toHaveLength(1);
+  });
+
+  it('an edit made offline becomes a question, without "all synced"', async () => {
+    server.online = false;
+    colleague({ diagnosis: 'Theirs' });
+    await act(async () => edit({ diagnosis: 'Mine' })); await settled();
+    await reconnect();
+    expect(server.row.diagnosis).toBe('Theirs');
+    expect(getClashes()).toHaveLength(1);
+    expect(getQueue()).toHaveLength(0);
+    expect(toast.success).not.toHaveBeenCalledWith('All offline changes synced');
+  });
+
+  it('is asked only of the person who made the change', async () => {
+    await clash();
+    setQueueOwner({ id: 'u-2' });
+    expect(getClashes()).toEqual([]);
+    setQueueOwner({ id: 'u-1' });
+    expect(getClashes()).toHaveLength(1);
   });
 });
