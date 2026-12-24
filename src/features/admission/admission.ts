@@ -44,7 +44,9 @@ export function isSameAdmission(sent: Patient, stored: Patient): boolean {
 }
 
 /** Describe who has the number. A user tied to one unit sees no name from another unit. */
-export function describeHolder(stored: Patient, userUnit?: string): NumberHolder {
+export function describeHolder(
+  stored: Pick<Patient, 'name' | 'age' | 'gender' | 'ward' | 'bed' | 'unit' | 'patientStatus'>, userUnit?: string,
+): NumberHolder {
   if (userUnit && stored.unit !== userUnit) {
     return { label: `a patient in ${stored.unit ? `unit ${stored.unit}` : 'another unit'}`, visible: false };
   }

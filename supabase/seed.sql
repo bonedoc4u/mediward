@@ -63,7 +63,10 @@ VALUES
   ('TEST-E2E-002', 'E2E Patient Two',   62, 'Female', 'E2E Ward A', 'A2', 'OR1', 'e2e00000-0000-4000-8000-0000000000a1',
    'Osteoarthritis knee, awaiting TKR (fake)', to_char(current_date - 1, 'YYYY-MM-DD'), 'PAC Pending', 'Fit'),
   ('TEST-E2E-003', 'E2E Patient Three', 38, 'Male',   'E2E ICU',    'I1', 'OR1', 'e2e00000-0000-4000-8000-0000000000a1',
-   'Intertrochanteric fracture (fake)', to_char(current_date, 'YYYY-MM-DD'), 'PAC Review',  'Review')
+   'Intertrochanteric fracture (fake)', to_char(current_date, 'YYYY-MM-DD'), 'PAC Review',  'Review'),
+  -- Another unit in the same ward: the test resident (OR1) does not see this one.
+  ('TEST-E2E-004', 'E2E Patient Four',  70, 'Female', 'E2E Ward A', 'A7', 'OR2', 'e2e00000-0000-4000-8000-0000000000a1',
+   'Colles fracture (fake)', to_char(current_date, 'YYYY-MM-DD'), 'PAC Pending', 'Fit')
 ON CONFLICT DO NOTHING;
 
 COMMIT;

@@ -9,6 +9,7 @@ import {
 import BottomSheetPicker from './ui/BottomSheetPicker';
 import FullListNotice from './discharge/FullListNotice';
 import { todayYmd } from '../utils/dates';
+import { useReturnToBed } from '../src/features/beds/useReturnToBed';
 import AllergyStatus from '../src/features/patient/AllergyStatus';
 import { allergyPrintText } from '../src/features/patient/allergyPrint';
 import { FRACTURE_REGIONS, capitalizeSide } from '../utils/fractureClassifications';
@@ -1435,10 +1436,10 @@ const DischargeSummaryView: React.FC = () => {
     [patients, navParams.id]
   );
 
-  const handleReadmit = useCallback((patient: Patient) => {
-    updatePatient({ ...patient, patientStatus: PatientStatus.Fit, dod: undefined });
+  const { returnToBed, returnSheet } = useReturnToBed(useCallback((patient: Patient, startedFrom: Patient) => {
+    updatePatient({ ...patient, patientStatus: PatientStatus.Fit, dod: undefined }, { startedFrom });
     navigateTo('dashboard');
-  }, [updatePatient, navigateTo]);
+  }, [updatePatient, navigateTo]));
 
   if (selectedPatient) {
     return (
@@ -1455,18 +1456,22 @@ const DischargeSummaryView: React.FC = () => {
           patient={selectedPatient}
           onUpdate={updatePatient}
           onBack={() => navigateTo('discharge')}
-          onReadmit={handleReadmit}
+          onReadmit={returnToBed}
         />
+        {returnSheet}
       </div>
     );
   }
 
   return (
-    <DischargedList
-      patients={dischargedPatients}
-      onSelect={id => navigateTo('discharge', { id })}
-      onReadmit={handleReadmit}
-    />
+    <>
+      <DischargedList
+        patients={dischargedPatients}
+        onSelect={id => navigateTo('discharge', { id })}
+        onReadmit={returnToBed}
+      />
+      {returnSheet}
+    </>
   );
 };
 

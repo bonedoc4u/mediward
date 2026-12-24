@@ -17,7 +17,8 @@ vi.mock('../../contexts/AppContext', () => ({
     user: { id: 'u-1', name: 'Test Resident', email: 'r@test', role: 'resident', hospitalId: 'h-1', sessionExpiry: Date.now() + 1e6 },
   }),
   useConfig: () => config,
-  usePatients: () => ({ forceReconnect: vi.fn() }),
+  usePatients: () => ({ forceReconnect: vi.fn(), patients: state.patients }),
+  useAuth: () => ({ user: null }),
 }));
 const config = vi.hoisted(() => ({ labTypes: [], wards: [], hospitalName: 'Test Hospital', icuWardNames: new Set<string>(), customTodoShortcuts: [], comorbidities: [] }));
 vi.mock('../../contexts/ConfigContext', () => ({ useConfig: () => config }));
