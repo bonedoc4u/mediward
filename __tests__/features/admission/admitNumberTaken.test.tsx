@@ -168,4 +168,16 @@ describe('admitted without signal (audit DATA-203)', () => {
     expect(admittedLogged()).toBe(true);
     expect(screen.queryByLabelText('Right IP number')).toBeNull();
   });
+
+  it('shows the typed allergies before "same patient" deletes the second admission', async () => {
+    enqueue('upsert_patient', { ...patient, hospitalId: 'h-1', drugAllergies: ['Penicillin'] });
+    mocks.upsertPatient.mockRejectedValue(duplicate());
+    mocks.fetchPatientById.mockResolvedValue(holder);
+    render(<PatientProvider><Harness /><HeldAdmissionsNotice /></PatientProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: 'It is the same patient' }));
+    expect(screen.getByText(/Allergies typed here: Penicillin\./)).toBeInTheDocument();
+    expect(getHeldOps()).toHaveLength(1);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Yes, same patient' })); });
+    expect(getHeldOps()).toHaveLength(0);
+  });
 });

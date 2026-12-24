@@ -67,7 +67,9 @@ const HeldAdmissionCard: React.FC<{ held: HeldAdmission }> = ({ held }) => {
         title="Same patient?"
         message={`Is ${patient.name} the same person as ${holder?.label}? ${
           waiting > 0 ? 'The labs and notes recorded here go to that record. ' : ''
-        }The details typed in this admission form, including allergies, are deleted. Check them against that record first.`}
+        }The details typed in this admission form, including allergies, are deleted. ${
+          patient.drugAllergies?.length ? `Allergies typed here: ${patient.drugAllergies.join(', ')}. ` : ''
+        }Check that record first.`}
         confirmLabel="Yes, same patient"
         onConfirm={() => { setConfirming(false); mergeHeldIntoExisting(held.id); }}
         onCancel={() => setConfirming(false)}
