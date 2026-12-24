@@ -20,6 +20,7 @@ import { calculatePOD, getStatusColor, needsPac, hasPendingSurgery, isPacNotFit,
 import { formatDayMonth } from '../../../utils/dates';
 import { findPreviousNote, findTodayRound, noteMeta, timeLabel } from '../rounds/roundNotes';
 import AllergyStatus from '../patient/AllergyStatus';
+import SharesBedMark from '../beds/SharesBedMark';
 
 interface Props {
   patient: Patient;
@@ -56,6 +57,7 @@ const PatientCard: React.FC<Props> = ({ patient, today, highlighted, onOpen, onA
      stays a clear outlined label, not faint grey text. */
   const labels = (
     <>
+      <SharesBedMark patient={patient} />
       {todayRound ? (
         <span className="flex items-center gap-1 px-1.5 py-px rounded-full border border-vital-normal-border bg-vital-normal-surface text-xs font-semibold text-vital-normal-fg">
           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />

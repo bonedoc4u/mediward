@@ -32,6 +32,7 @@ import FractureClassificationSection from './patient/FractureClassificationSecti
 import RadiologyPanel from './patient/RadiologyPanel';
 import StickyPatientHeader from './patient/StickyPatientHeader';
 import MoveBedSheet from './patient/MoveBedSheet';
+import SharesBedMark from '../src/features/beds/SharesBedMark';
 import { useReturnToBed } from '../src/features/beds/useReturnToBed';
 import ReferralLetter from './ReferralLetter';
 import { logAuditEvent } from '../services/auditLog';
@@ -281,6 +282,7 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
 
         {/* Patient status + PAC status */}
         <div className="flex flex-wrap gap-1.5 mt-3">
+          <SharesBedMark patient={patient} withNames />
           {patientStatusLabel(patient.patientStatus) && (
             <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${statusBadge.bg} ${statusBadge.text}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${statusBadge.dot}`} />

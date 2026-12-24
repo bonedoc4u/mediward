@@ -56,6 +56,30 @@ test('Move bed: with no signal it still checks the patients on this phone', asyn
   await context.setOffline(false);
 });
 
+test('"Use this bed anyway": both patients are marked until one is moved', async ({ page }) => {
+  const mark = page.getByText(/^Shares bed A1/).filter({ visible: true });
+  await openTwo(page);
+  await moveTwoTo(page, 'A1');
+  await page.getByRole('button', { name: 'Use this bed anyway' }).click();
+  await expect(mark.filter({ hasText: 'with E2E Patient One' })).toHaveCount(1);
+
+  await page.goto('/#/round-mode');
+  await page.getByRole('button', { name: /E2E Ward A/ }).filter({ visible: true }).first().click();
+  await page.getByRole('button', { name: /^Jump to E2E Patient One/ }).click();
+  await expect(mark.filter({ hasText: 'with E2E Patient Two' })).toHaveCount(1);
+
+  await page.goto('/#/dashboard');
+  await expect(mark).toHaveCount(2);
+
+  await openTwo(page);
+  const movedBack = page.waitForResponse(r =>
+    r.url().includes('/rest/v1/patients') && r.request().method() === 'PATCH' && r.ok() && !!r.request().postData()?.includes('"A2"'));
+  await moveTwoTo(page, 'A2');
+  await expect(page.getByRole('button', { name: 'Confirm move' })).toBeHidden();
+  await expect(page.getByText(/^Shares bed/)).toHaveCount(0);
+  await movedBack; // the next test needs Patient Two in A2
+});
+
 test('Admission: a taken bed is said on the first step', async ({ page }) => {
   await page.getByRole('button', { name: /add patient/i }).filter({ visible: true }).first().click();
   await fieldAfterLabel(page, 'IP Number').fill('TEST-BED-CHECK');

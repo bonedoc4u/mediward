@@ -9,6 +9,9 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import PatientCard from '../../src/features/ward/PatientCard';
 import { Patient, PatientStatus, PacStatus, Gender, DailyRound } from '../../types';
 
+const state = vi.hoisted(() => ({ patients: [] as unknown[] }));
+vi.mock('../../contexts/AppContext', () => ({ usePatients: () => ({ patients: state.patients }) }));
+
 const TODAY = '2026-11-13';
 const DIAGNOSIS = 'Polytrauma: # pelvis, # distal radius (L)';
 
@@ -170,5 +173,18 @@ describe('PatientCard — labels', () => {
   it('renders the extra row it is given (surgery-date control on the pending list)', () => {
     render(<PatientCard patient={patient()} today={TODAY} footer={<button>Assign surgery date</button>} />);
     expect(screen.getByRole('button', { name: 'Assign surgery date' })).toBeInTheDocument();
+  });
+});
+
+describe('PatientCard — two patients in one bed (audit F9)', () => {
+  it('is marked, and only while the bed is shared', () => {
+    const other = patient({ ipNo: 'TEST-0006', name: 'Patient F', bed: '3' });
+    state.patients = [patient(), other];
+    const { unmount } = render(<PatientCard patient={patient()} today={TODAY} />);
+    expect(screen.getByText('Shares bed 24-03')).toBeInTheDocument();
+    unmount();
+    state.patients = [patient(), { ...other, bed: '4' }];
+    render(<PatientCard patient={patient()} today={TODAY} />);
+    expect(screen.queryByText(/Shares bed/)).toBeNull();
   });
 });

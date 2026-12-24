@@ -12,6 +12,7 @@ import { Patient, PatientStatus } from '../../../types';
 import { calculatePOD } from '../../../utils/calculations';
 import { findTodayRound, timeLabel } from '../rounds/roundNotes';
 import AllergyStatus from '../patient/AllergyStatus';
+import SharesBedMark from '../beds/SharesBedMark';
 
 interface Props {
   patient: Patient;
@@ -54,6 +55,7 @@ const CompactPatientRow: React.FC<Props> = ({ patient, today, highlighted, onOpe
         </span>
         <span className="block truncate text-sm text-ink">{patient.diagnosis}</span>
         <AllergyStatus patient={patient} truncate className="text-xs" />
+        <SharesBedMark patient={patient} />
       </span>
       <span className="shrink-0 flex flex-col items-end gap-1 text-xs font-semibold">
         {status && (

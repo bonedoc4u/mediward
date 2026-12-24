@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { holdersOf, isSameBed, parseBed } from '../../../src/features/beds/bed';
-import { PatientStatus } from '../../../types';
+import { holdersOf, isSameBed, parseBed, sharesBedWith } from '../../../src/features/beds/bed';
+import { PatientStatus, type Patient } from '../../../types';
 
 const at = (bed: string, ward = 'Ortho A') => ({ bed, ward });
 
@@ -30,5 +30,22 @@ describe('holdersOf', () => {
       p('READY', PatientStatus.DischargeReady), p('ILL', PatientStatus.Critical),
     ];
     expect(holdersOf({ ipNo: 'ME', ...at('04') }, list).map(x => x.ipNo)).toEqual(['READY', 'ILL']);
+  });
+});
+
+describe('sharesBedWith', () => {
+  const p = (ipNo: string, bed: string, ward = 'Ortho A', patientStatus = PatientStatus.Fit) => ({ ipNo, bed, ward, patientStatus }) as Patient;
+  const names = (one: Patient, list: Patient[]) => sharesBedWith(one, list).map(x => x.ipNo);
+
+  it('marks both patients, and nobody else', () => {
+    const list = [p('A', '4'), p('B', 'F-04'), p('C', '5'), p('D', '4', 'Ortho B'), p('E', ''), p('F', '')];
+    expect(list.map(x => names(x, list))).toEqual([['B'], ['A'], [], [], [], []]);
+  });
+  it('is gone once one of them moves or leaves', () => {
+    const a = p('A', '4');
+    expect(names(a, [a, p('B', '5')])).toEqual([]);
+    expect(names(a, [a, p('B', '4', 'Ortho A', PatientStatus.WentHome)])).toEqual([]);
+    const gone = p('A', '4', 'Ortho A', PatientStatus.Discharged);
+    expect(names(gone, [gone, p('B', '4')])).toEqual([]);
   });
 });
