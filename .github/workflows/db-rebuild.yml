@@ -18,6 +18,7 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/config.toml'
       - 'scripts/check-rebuilt-database.sql'
+      - 'scripts/check-two-hospitals.sql'
       - '.github/workflows/db-rebuild.yml'
   push:
     branches: [main]
@@ -25,6 +26,7 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/config.toml'
       - 'scripts/check-rebuilt-database.sql'
+      - 'scripts/check-two-hospitals.sql'
       - '.github/workflows/db-rebuild.yml'
 
 concurrency:
@@ -51,6 +53,9 @@ jobs:
 
       - name: Check it is as safe as production
         run: docker exec -i supabase_db_mediward psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/check-rebuilt-database.sql
+
+      - name: Check one hospital cannot write into another's charts
+        run: docker exec -i supabase_db_mediward psql -q -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/check-two-hospitals.sql
 
       - name: Stop
         if: always()
