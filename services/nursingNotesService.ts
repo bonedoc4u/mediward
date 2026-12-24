@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { assertAdmitted } from './syncQueue';
 import { NursingNote, NursingShift } from '../types';
 
 export async function fetchNursingNotes(patientIpNo: string): Promise<NursingNote[]> {
@@ -17,6 +18,7 @@ export async function fetchNursingNotes(patientIpNo: string): Promise<NursingNot
 }
 
 export async function addNursingNote(note: Omit<NursingNote, 'id' | 'createdAt'>): Promise<void> {
+  assertAdmitted(note.patientIpNo);
   await supabase.from('nursing_notes').insert({
     hospital_id: note.hospitalId,
     patient_ip_no: note.patientIpNo,

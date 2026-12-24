@@ -1,8 +1,10 @@
 import { supabase } from '../lib/supabase';
+import { assertAdmitted } from './syncQueue';
 import { Investigation } from '../types';
 
 /** Insert (or idempotently upsert) an imaging row into the normalized imaging table. */
 export async function insertImaging(patientIpNo: string, inv: Investigation, hospitalId?: string): Promise<void> {
+  assertAdmitted(patientIpNo);
   if (!hospitalId) throw new Error('insertImaging: hospitalId is required');
   const { error } = await supabase.from('imaging').upsert({
     id:            inv.id,

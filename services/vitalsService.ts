@@ -6,7 +6,7 @@
 
 import { supabase } from '../lib/supabase';
 import { VitalSigns } from '../types';
-import { enqueue } from './syncQueue';
+import { enqueue, isAdmissionWaiting } from './syncQueue';
 
 interface VitalRow {
   id: string;
@@ -88,11 +88,10 @@ export async function insertVital(
     news2_score:      vital.news2Score  ?? null,
     notes:            vital.notes       ?? null,
   };
-  const { data, error } = await supabase
-    .from('patient_vitals')
-    .insert(payload)
-    .select('*')
-    .single();
+  // An admission still on this phone: the number may be another patient's.
+  const { data, error } = isAdmissionWaiting(patientIpNo)
+    ? { data: null, error: true }
+    : await supabase.from('patient_vitals').insert(payload).select('*').single();
   if (error) {
     // Queue for offline replay — generate a temporary ID for optimistic UI
     const tempId = crypto.randomUUID();

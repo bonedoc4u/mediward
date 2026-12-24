@@ -54,6 +54,20 @@ export function describeHolder(stored: Patient, userUnit?: string): NumberHolder
   return { label: [stored.name, `${stored.age} ${sex}`.trim(), place].join(', '), visible: true };
 }
 
+/**
+ * Is this number already in use, as far as this phone knows? Asked before a
+ * new patient is kept on the phone, when the server cannot be asked. A listed
+ * patient the server has confirmed has a version; one still waiting does not.
+ */
+export function takenOnThisPhone(
+  ipNo: string, listed: readonly Patient[], numbersInQueue: readonly (string | undefined)[], userUnit?: string,
+): NumberHolder | undefined {
+  const known = listed.find(p => p.ipNo === ipNo);
+  if (known) return describeHolder(known, userUnit);
+  if (numbersInQueue.includes(ipNo)) return { label: 'another patient whose record is waiting on this phone', visible: false };
+  return undefined;
+}
+
 /** What the admission form says when the number is in use. */
 export function numberTakenMessage(ipNo: string, holder?: NumberHolder): string {
   const who = holder ? `already used by ${holder.label}` : 'already used in MediWard';

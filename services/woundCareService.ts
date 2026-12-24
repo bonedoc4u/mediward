@@ -4,6 +4,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { assertAdmitted } from './syncQueue';
 import { WoundCareRecord } from '../types';
 
 function rowToRecord(row: Record<string, unknown>): WoundCareRecord {
@@ -39,6 +40,7 @@ export async function addWoundCare(
   patientIpNo: string,
   record: Omit<WoundCareRecord, 'id' | 'patientIpNo' | 'createdAt'>,
 ): Promise<WoundCareRecord> {
+  assertAdmitted(patientIpNo);
   const { data, error } = await supabase
     .from('wound_care')
     .insert({

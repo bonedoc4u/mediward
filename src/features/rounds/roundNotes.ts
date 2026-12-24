@@ -141,6 +141,26 @@ export function clearDraftIfSent(date: string, ipNo: string, sentNote: string): 
   if (draft && draft.text.trim() === sentNote.trim()) clearDraft(date, ipNo);
 }
 
+/**
+ * Move every draft from one patient number to another. A draft already there
+ * is kept, and the moved one is added to it: neither text may be lost.
+ */
+export function moveDrafts(from: string, to: string): void {
+  try {
+    const suffix = `_${from}`;
+    const dates = Object.keys(localStorage)
+      .filter(k => k.startsWith(DRAFT_PREFIX) && k.endsWith(suffix))
+      .map(k => k.slice(DRAFT_PREFIX.length, -suffix.length))
+      .filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date));
+    for (const date of dates) {
+      const moved = loadDraft(date, from);
+      const there = loadDraft(date, to);
+      clearDraft(date, from);
+      if (moved) saveDraft(date, to, there ? { ...there, text: combineNotes(there.text, moved.text) } : moved);
+    }
+  } catch { /* storage blocked: there are no drafts then */ }
+}
+
 // ─── Queued notes ────────────────────────────────────────────────────────────
 
 /** The parts of a queued change this file needs to recognise a queued round note. */

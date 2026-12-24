@@ -16,9 +16,9 @@ import { DailyRound, Patient } from '../../../types';
 import type { RoundSaveResult } from '../../../contexts/PatientContext';
 import type { RoundNoteStamp } from '../../../services/roundsService';
 import { toast } from '../../../utils/toast';
-import { getDeadLetterQueue, getQueue, onQueueChange } from '../../../services/syncQueue';
+import { getDeadLetterQueue, getHeldOps, getQueue, onQueueChange } from '../../../services/syncQueue';
 import {
-  NoteSaveState, clearDraft, combineNotes, findPreviousNote, findTodayRound, loadDraft, queuedNoteState, saveDraft,
+  NoteSaveState, clearDraft, combineNotes, findPreviousNote, findTodayRound, isQueuedNoteFor, loadDraft, queuedNoteState, saveDraft,
 } from './roundNotes';
 
 type SaveRound = (
@@ -92,13 +92,16 @@ export function useRoundNote(
   // never inferred for a note that was not there to begin with.
   const watchedRef = useRef<Set<string>>(new Set());
   const settleQueued = () => {
-    const done: Record<string, 'dirty' | 'saved'> = {};
+    const done: Record<string, 'dirty' | 'saved' | 'clean'> = {};
     for (const ip of watchedRef.current) {
       const now = queuedNoteState(getQueue(), getDeadLetterQueue(), ip, today);
       if (now === 'queued') continue;
       watchedRef.current.delete(ip);
       if (now === 'saved') delete baseRef.current[ip];
-      done[ip] = now;
+      // Held with a new patient whose number is someone else's (audit F2): not
+      // saved, and this number now shows the other patient. Nothing of ours is here.
+      const heldNote = getHeldOps().some(op => isQueuedNoteFor(op, ip, today));
+      done[ip] = now === 'saved' && heldNote ? 'clean' : now;
     }
     if (Object.keys(done).length === 0) return;
     // A note typed again since then is 'dirty' and stays so.

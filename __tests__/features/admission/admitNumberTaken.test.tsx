@@ -6,11 +6,11 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, act, waitFor } from '@testing-library/react';
+import { render, act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { Patient, PatientStatus, PacStatus, Gender } from '../../../types';
 
 const mocks = vi.hoisted(() => ({
-  upsertPatient: vi.fn(), fetchPatientById: vi.fn(), logAuditEvent: vi.fn(),
+  upsertPatient: vi.fn(), insertLab: vi.fn(), fetchPatientById: vi.fn(), logAuditEvent: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }));
 vi.mock('../../../contexts/AuthContext', () => ({
@@ -33,7 +33,7 @@ vi.mock('../../../services/patientService', async (importOriginal) => ({
 }));
 vi.mock('../../../services/labsService', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../services/labsService')>()),
-  fetchLabsForPatients: vi.fn().mockResolvedValue({}), insertLab: vi.fn(),
+  fetchLabsForPatients: vi.fn().mockResolvedValue({}), insertLab: async (ip: string) => { assertAdmitted(ip); return mocks.insertLab(ip); }, // as the real one does
 }));
 vi.mock('../../../services/auditLog', () => ({ logAuditEvent: mocks.logAuditEvent }));
 vi.mock('../../../services/pushNotifications', () => ({
@@ -43,8 +43,9 @@ vi.mock('../../../services/pushNotifications', () => ({
 vi.mock('../../../utils/toast', () => ({ toast: mocks.toast }));
 vi.mock('../../../utils/capacitorInit', () => ({ hapticSuccess: vi.fn() }));
 
+import HeldAdmissionsNotice from '../../../src/features/admission/HeldAdmissionsNotice';
 import { PatientProvider, usePatients } from '../../../contexts/PatientContext';
-import { getQueue, clearMainQueue } from '../../../services/syncQueue';
+import { assertAdmitted, enqueue, getHeldOps, getQueue, clearMainQueue } from '../../../services/syncQueue';
 import { ADMIT_TIMEOUT_MS } from '../../../src/features/admission/sendAdmission';
 
 const patient: Patient = {
@@ -124,5 +125,47 @@ describe('admitting otherwise', () => {
     expect(result?.status).toBe('queued');
     expect(getQueue()).toHaveLength(1);
     expect(admittedLogged()).toBe(false);
+  });
+});
+
+describe('admitted without signal (audit DATA-203)', () => {
+  const unreachable = () => new Error('TypeError: Failed to fetch');
+  const holder: Patient = { ...patient, name: 'Holder Person', version: 3, consentGivenAt: '2026-01-01T00:00:00Z' };
+
+  it('refuses a number the phone already knows', async () => {
+    mocks.upsertPatient.mockRejectedValue(unreachable());
+    mocks.insertLab.mockRejectedValue(unreachable());
+    enqueue('insert_lab', { patientId: '10001', result: { id: 'x' } });
+    expect((await admit()).status).toBe('taken');
+    expect(mocks.upsertPatient).not.toHaveBeenCalled();
+  });
+
+  it('asks for the right number, then sends the patient and the lab there', async () => {
+    mocks.upsertPatient.mockRejectedValue(unreachable());
+    mocks.insertLab.mockResolvedValue(undefined);
+    render(<PatientProvider><Harness /><HeldAdmissionsNotice /></PatientProvider>);
+    await waitFor(() => expect(api.isLoadingPatients).toBe(false));
+    await act(async () => { await api.addPatient(patient); });
+    await act(async () => { api.addLabResult('10001', { id: 'l1', date: '2026-12-23', type: 'Hb', value: 9 } as never); });
+    expect(getQueue()).toHaveLength(2);
+
+    mocks.upsertPatient.mockRejectedValue(duplicate());
+    mocks.fetchPatientById.mockResolvedValue(holder);
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    const box = await screen.findByLabelText('Right IP number');
+    expect(screen.getByText(/already used by Holder Person/)).toBeInTheDocument();
+    expect(getHeldOps()).toHaveLength(2);
+    expect(api.patients).toHaveLength(0);
+    expect(admittedLogged()).toBe(false);
+    expect(mocks.toast.success).not.toHaveBeenCalled();
+    expect(mocks.insertLab).not.toHaveBeenCalled();
+
+    mocks.upsertPatient.mockResolvedValue(1);
+    fireEvent.change(box, { target: { value: '202610001' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Admit' })); });
+    await waitFor(() => expect(getQueue()).toHaveLength(0));
+    expect(mocks.insertLab.mock.calls.map(c => c[0])).toEqual(['202610001']);
+    expect(admittedLogged()).toBe(true);
+    expect(screen.queryByLabelText('Right IP number')).toBeNull();
   });
 });
