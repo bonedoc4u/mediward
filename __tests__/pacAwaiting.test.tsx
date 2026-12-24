@@ -6,9 +6,11 @@
  * page, whose PAC card then linked to a PAC screen that did not list them.
  */
 import React from 'react';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { Patient, PatientStatus, PacStatus, Gender } from '../types';
+
+vi.mock('../contexts/AppContext', () => ({ usePatients: () => ({ patients: [] }) }));
 import { isAwaitingPac, getTriagePriority, getTriageBorderClass } from '../utils/calculations';
 import { buildShiftSnapshot } from '../utils/shiftHandover';
 import PatientCard from '../src/features/ward/PatientCard';

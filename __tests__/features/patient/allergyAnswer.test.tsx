@@ -15,7 +15,7 @@ vi.mock('../../../contexts/AppContext', () => ({
     unitOptions: ['OR1', 'OR2'], icuWardNames: new Set<string>(),
   }),
   useAuth: () => ({ user: { id: 'u1', name: 'Test Doc', role: 'resident', unit: 'OR2', hospitalId: 'h1' } }),
-  usePatients: () => ({ renamePatientIpNo: vi.fn() }),
+  usePatients: () => ({ renamePatientIpNo: vi.fn(), patients: [] }),
 }));
 vi.mock('../../../hooks/useComorbidityPresets', () => ({
   useComorbidityPresets: () => ({ comorbidityMap: [], saveComorbidityMap: vi.fn() }),

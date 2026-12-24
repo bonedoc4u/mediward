@@ -42,3 +42,30 @@ export const holdsBed = (p: Pick<Patient, 'patientStatus'>): boolean =>
 /** The other patients in this bed. */
 export const holdersOf = <T extends BedPlace & Pick<Patient, 'patientStatus'>>(place: BedPlace, patients: readonly T[]): T[] =>
   patients.filter(p => p.ipNo !== place.ipNo && holdsBed(p) && isSameBed(p, place));
+
+const NOBODY: readonly Patient[] = [];
+/** One answer per patient list, so that a long ward list does the work once. */
+const sharedIn = new WeakMap<readonly Patient[], Map<string, Patient[]>>();
+
+/** The patients recorded in this patient's bed too, as far as this list shows. */
+export function sharesBedWith(patient: Patient, patients: readonly Patient[]): readonly Patient[] {
+  if (!holdsBed(patient)) return NOBODY;
+  let shared = sharedIn.get(patients);
+  if (!shared) {
+    const wards = new Map<string, Patient[]>();
+    for (const p of patients) {
+      if (!holdsBed(p) || !parseBed(p.bed)) continue;
+      const ward = wards.get(wardKey(p.ward));
+      if (ward) ward.push(p); else wards.set(wardKey(p.ward), [p]);
+    }
+    shared = new Map();
+    for (const ward of wards.values()) {
+      for (const p of ward) {
+        const others = holdersOf(p, ward);
+        if (others.length > 0) shared.set(p.ipNo, others);
+      }
+    }
+    sharedIn.set(patients, shared);
+  }
+  return shared.get(patient.ipNo) ?? NOBODY;
+}

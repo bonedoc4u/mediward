@@ -16,7 +16,7 @@ vi.mock('../../../contexts/AuthContext', () => ({
 }));
 vi.mock('../../../contexts/AppContext', () => ({
   useApp: () => ({ patients: state.patients, updatePatient: state.updatePatient, saveRound: state.saveRound, navigateTo: vi.fn(), sessionExpired: false, logout: vi.fn() }),
-  usePatients: () => ({ forceReconnect: vi.fn() }),
+  usePatients: () => ({ forceReconnect: vi.fn(), patients: state.patients }),
   useConfig: () => ({ icuWardNames: new Set<string>(), customTodoShortcuts: [], wards: [{ name: 'Ward B1', active: true, sortOrder: 1 }] }),
 }));
 vi.mock('../../../hooks/useNetworkQuality', () => ({ useNetworkQuality: () => ({ quality: 'good' }) }));

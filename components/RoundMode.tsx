@@ -1,5 +1,6 @@
 import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react';
 import { useApp, useConfig, usePatients } from '../contexts/AppContext';
+import SharesBedMark from '../src/features/beds/SharesBedMark';
 import { Patient, PatientStatus, ToDoItem, ManagementPlan } from '../types';
 import { patientStatusLabel } from '../src/features/patient/statusLabel';
 import { getStatusColor, pacStage, sortByBed } from '../utils/calculations';
@@ -656,6 +657,7 @@ const RoundMode: React.FC = () => {
                   )}
                 </h3>
                 <p className="text-slate-400 text-xs sm:text-sm truncate">{patient.age}y / {patient.gender} · {patient.ward} · IP: {patient.ipNo}</p>
+                <SharesBedMark patient={patient} withNames className="mt-1" />
               </div>
             </div>
             {patient.pod !== undefined && (

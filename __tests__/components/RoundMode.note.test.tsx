@@ -21,7 +21,7 @@ vi.mock('../../contexts/AppContext', () => ({
     patients: state.patients, updatePatient: state.updatePatient, saveRound: state.saveRound,
     navigateTo: vi.fn(), sessionExpired: false, logout: vi.fn(),
   }),
-  usePatients: () => ({ forceReconnect: vi.fn() }),
+  usePatients: () => ({ forceReconnect: vi.fn(), patients: state.patients }),
   useConfig: () => ({ icuWardNames: new Set<string>(), customTodoShortcuts: [] }),
 }));
 // Round Mode asks the role table which controls to switch on.

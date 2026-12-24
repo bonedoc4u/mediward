@@ -14,6 +14,7 @@ import WardControls, { type WardFilters } from '../src/features/ward/WardControl
 import { buildShiftSnapshot, exportShiftHandoverPDF } from '../utils/shiftHandover';
 import { countRoundedToday } from '../src/features/rounds/roundNotes';
 import TodaySchedule from './TodaySchedule';
+import SharesBedMark from '../src/features/beds/SharesBedMark';
 import PatientCard from '../src/features/ward/PatientCard';
 import CompactPatientRow from '../src/features/ward/CompactPatientRow';
 import WardTab from '../src/features/ward/WardTab';
@@ -484,6 +485,7 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
                       </div>
                       <div className="text-xs text-ink-muted flex flex-wrap items-center gap-1">
                         <span>{patient.age} / {patient.gender} • IP: {patient.ipNo}</span>
+                        <SharesBedMark patient={patient} />
                       </div>
                       <div className="text-xs text-accent-fg">{patient.mobile}</div>
                     </td>
