@@ -310,9 +310,9 @@ function rowForSave(patient: Patient, onlyColumns?: readonly string[]): Partial<
 // ─── SELECT strings ───────────────────────────────────────────────────────────
 //
 // RULE: every column that patientToRow() writes MUST be in BOTH lists below.
-// A save sends the whole row. A column that is saved but not loaded comes back
-// from rowToPatient() as "empty", and the next save of any kind (ticking one
-// order is enough) writes that emptiness over the real value. That is how drug
+// A save sends the columns that differ from what was loaded. A column that is
+// saved but not loaded comes back from rowToPatient() as "empty", so a real
+// value looks empty on screen and can be overwritten by the next edit of it. That is how drug
 // allergies, DAMA/death summaries and PAC clearance steps were being erased.
 // __tests__/services/patientService.test.ts fails if this rule is broken.
 //
