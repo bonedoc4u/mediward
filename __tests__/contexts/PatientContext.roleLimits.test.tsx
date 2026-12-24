@@ -9,19 +9,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, act } from '@testing-library/react';
 import { Patient, PatientStatus, PacStatus, Gender, LabResult } from '../../types';
 
-const auth = vi.hoisted(() => ({ role: 'attending' as string }));
+const auth = vi.hoisted(() => ({ role: 'attending' as string, viewOnly: undefined as boolean | undefined }));
 const mocks = vi.hoisted(() => ({
   upsertPatient: vi.fn(),
   removePatient: vi.fn(),
   fetchPatientById: vi.fn(),
   fetchActivePatientsPage: vi.fn(),
   insertLab: vi.fn(),
+  saveRoundChecked: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }));
 
 vi.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({
-    user: { id: 'u-1', name: 'Test User', email: 't@test', role: auth.role, hospitalId: 'h-1', sessionExpiry: Date.now() + 1e6 },
+    user: { id: 'u-1', name: 'Test User', email: 't@test', role: auth.role, viewOnly: auth.viewOnly, hospitalId: 'h-1', sessionExpiry: Date.now() + 1e6 },
     viewingHospitalId: null,
     selectedUnit: 'all',
   }),
@@ -44,6 +45,10 @@ vi.mock('../../services/patientService', async (importOriginal) => ({
 vi.mock('../../services/labsService', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/labsService')>()),
   insertLab: mocks.insertLab, fetchLabsForPatients: vi.fn().mockResolvedValue({}),
+}));
+vi.mock('../../services/roundsService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/roundsService')>()),
+  saveRoundChecked: mocks.saveRoundChecked,
 }));
 vi.mock('../../services/auditLog', () => ({ logAuditEvent: vi.fn() }));
 vi.mock('../../services/pushNotifications', () => ({
@@ -71,7 +76,7 @@ const stored: Patient = {
 const lab: LabResult = { id: 'l1', date: '2026-11-13', type: 'Hb', value: 9.8 } as LabResult;
 
 const Harness: React.FC = () => {
-  const { patients, updatePatient, addPatient, deletePatient, addLabResult } = usePatients();
+  const { patients, updatePatient, addPatient, deletePatient, addLabResult, saveRound } = usePatients();
   const a = patients.find(p => p.ipNo === 'TEST-01');
   return (
     <div>
@@ -87,6 +92,7 @@ const Harness: React.FC = () => {
         <button onClick={() => updatePatient({ ...a, patientStatus: PatientStatus.Discharged, dod: '2026-11-13' })}>discharge</button>
         <button onClick={() => addLabResult('TEST-01', lab)}>add lab</button>
         <button onClick={() => deletePatient('TEST-01')}>remove</button>
+        <button onClick={() => { void saveRound('TEST-01', { date: '2026-11-13', note: 'x', todos: [], roundNote: 'Seen' }); }}>save round</button>
       </>}
       <button onClick={() => addPatient({ ...stored, ipNo: 'TEST-99', name: 'Patient New', version: undefined })}>admit</button>
       {/* A save for a record the list does not hold: nothing to compare with,
@@ -96,8 +102,9 @@ const Harness: React.FC = () => {
   );
 };
 
-async function renderAs(role: string) {
+async function renderAs(role: string, viewOnly?: boolean) {
   auth.role = role;
+  auth.viewOnly = viewOnly;
   render(<PatientProvider><Harness /></PatientProvider>);
   await waitFor(() => expect(screen.getByTestId('diagnosis')).toHaveTextContent('# NOF right'));
 }
@@ -249,5 +256,34 @@ describe('when the database refuses a save because of the role', () => {
     await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith(REFUSED));
     await waitFor(() => expect(screen.getByTestId('count')).toHaveTextContent('1'));
     expect(getMainQueueSize()).toBe(0);
+  });
+});
+
+// Audit F1: a superadmin who saved a round in another hospital's workspace
+// stamped it with their own hospital. It was hidden there and blocked that
+// hospital's own round for the day.
+describe('superadmin with another hospital open', () => {
+  const EVERY = ['tick order', 'change diagnosis', 'discharge', 'add lab', 'remove', 'admit', 'save round'];
+
+  it('can change nothing, keeps nothing to send later, and is told why', async () => {
+    await renderAs('superadmin', true);
+    for (const name of EVERY) await press(name);
+    expect(mocks.upsertPatient).not.toHaveBeenCalled();
+    expect(mocks.removePatient).not.toHaveBeenCalled();
+    expect(mocks.insertLab).not.toHaveBeenCalled();
+    expect(mocks.saveRoundChecked).not.toHaveBeenCalled();
+    expect(getMainQueueSize()).toBe(0);
+    expect(screen.getByTestId('diagnosis')).toHaveTextContent('# NOF right');
+    expect(screen.getByTestId('order')).toHaveTextContent('open');
+    expect(mocks.toast.error).toHaveBeenCalledTimes(EVERY.length);
+    expect(mocks.toast.error).toHaveBeenCalledWith("You are viewing another hospital. Its patients can't be changed from here.");
+  });
+
+  it('still saves rounds in their own hospital', async () => {
+    mocks.saveRoundChecked.mockResolvedValue({ status: 'saved', stamp: { roundNote: 'Seen' } });
+    await renderAs('superadmin');
+    await press('save round');
+    expect(mocks.saveRoundChecked).toHaveBeenCalledTimes(1);
+    expect(mocks.toast.error).not.toHaveBeenCalled();
   });
 });

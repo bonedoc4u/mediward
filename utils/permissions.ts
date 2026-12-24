@@ -48,11 +48,31 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
 
 export function can(user: AuthUser | null, permission: Permission): boolean {
   if (!user) return false;
+  // Another hospital's workspace: nothing about its patients may be changed.
+  // Anything saved there would carry the superadmin's own hospital (audit F1).
+  if (user.viewOnly && permission !== 'team:manage') return false;
   return (ROLE_PERMISSIONS[user.role] ?? []).includes(permission);
 }
 
 /** Shown whenever a save is refused because of the user's role. */
 export const PERMISSION_DENIED_MESSAGE = 'Your role cannot change this.';
+
+/** Shown instead while looking at another hospital's workspace. */
+export const VIEW_ONLY_MESSAGE = "You are viewing another hospital. Its patients can't be changed from here.";
+
+/** Why this user's save was refused. */
+export function deniedMessage(user: AuthUser | null): string {
+  return user?.viewOnly ? VIEW_ONLY_MESSAGE : PERMISSION_DENIED_MESSAGE;
+}
+
+/**
+ * The user as the screens should see them: view only while the workspace of
+ * a hospital other than their own is open.
+ */
+export function asViewer(user: AuthUser | null, viewingHospitalId: string | null): AuthUser | null {
+  if (!user || !viewingHospitalId || viewingHospitalId === user.hospitalId) return user;
+  return { ...user, viewOnly: true };
+}
 
 /**
  * What a save would change in the stored patient record: the database

@@ -634,6 +634,8 @@ export interface AuthUser {
   /** Hospital this user belongs to. Used to scope all DB queries via RLS. */
   hospitalId: string;
   sessionExpiry: number;
+  /** Set while a superadmin has another hospital's workspace open: look, don't change. Never stored. */
+  viewOnly?: boolean;
 }
 
 export interface StoredUser {

@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, act, fireEvent, screen } from '@testing-library/react';
 import type { Patient } from '../../../types';
 
+vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u-1', role: 'resident', hospitalId: 'h-1' } }) }));
 vi.mock('../../../contexts/AppContext', () => ({
   useConfig: () => ({
     wards: [{ name: 'Ortho A', active: true, sortOrder: 1, unit: [], isIcu: false }],

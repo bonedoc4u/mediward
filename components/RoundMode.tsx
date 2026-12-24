@@ -29,6 +29,8 @@ import { countRoundedToday } from '../src/features/rounds/roundNotes';
 import RoundWardCard from '../src/features/rounds/RoundWardCard';
 import RoundProgress from '../src/features/rounds/RoundProgress';
 import WriteArea from '../src/features/permissions/WriteArea';
+import ViewOnlyNote from '../src/features/permissions/ViewOnlyNote';
+import { useCan } from '../src/features/permissions/useCan';
 import LabsStatusNote from '../src/features/labs/LabsStatusNote';
 import { labWhen, latestPerTest } from '../src/features/labs/labOrder';
 
@@ -162,6 +164,9 @@ const RoundMode: React.FC = () => {
   // patient must be declared before the useEffect hooks that reference it
   const patient: Patient | undefined = activePatients[index];
 
+  // Without it the round can be read bed by bed, and nothing is saved.
+  const canWrite = useCan('rounds:write');
+
   // ─── Today's round note ───
   // Text, save state and conflict handling live in useRoundNote.
   // While the "Round complete" screen is up, no patient is on screen: a
@@ -180,7 +185,7 @@ const RoundMode: React.FC = () => {
   const goTo = (next: number) => {
     // Leaving a patient with an unsent note sends it — never leave a typed
     // note behind as a silent draft.
-    note.sendIfUnsent();
+    if (canWrite) note.sendIfUnsent();
     setIndex(Math.max(0, Math.min(next, activePatients.length - 1)));
     setNewTodoText('');
   };
@@ -242,8 +247,10 @@ const RoundMode: React.FC = () => {
   // ─── Save round (persists todos; diagnosis used as the round note) ───
   const handleSave = useCallback((andNext = false) => {
     if (!patient) return;
-    note.save();
-    setSavedSet(prev => new Set(prev).add(patient.ipNo));
+    if (canWrite) {
+      note.save();
+      setSavedSet(prev => new Set(prev).add(patient.ipNo));
+    }
     if (note.state === 'conflict') {
       toast.warning(`Bed ${patient.bed} — ${patient.name}: your note is still not saved. Go back to choose what to keep.`);
     }
@@ -254,7 +261,7 @@ const RoundMode: React.FC = () => {
       // Last patient — show discharge summary before going to dashboard
       setShowDischargeSummary(true);
     }
-  }, [patient, today, index, activePatients.length, saveRound, navigateTo, goNext, note]);
+  }, [patient, today, index, activePatients.length, saveRound, navigateTo, goNext, note, canWrite]);
 
   // ─── Toggle todo ───
   const handleToggleTodo = useCallback((todoId: string) => {
@@ -687,6 +694,7 @@ const RoundMode: React.FC = () => {
         )}
 
         <div className="p-4 sm:p-5 space-y-5">
+          {!canWrite && <ViewOnlyNote />}
           <RoundNoteCard
             today={today}
             previous={note.previous}
@@ -696,7 +704,7 @@ const RoundMode: React.FC = () => {
             saveState={note.state}
             conflict={note.conflict}
             onResolve={note.resolve}
-            disabled={sessionExpired}
+            disabled={sessionExpired || !canWrite}
           />
 
           {/* Status badges */}
@@ -850,7 +858,7 @@ const RoundMode: React.FC = () => {
             </p>
 
             {/* Context-aware quick-add shortcuts */}
-            {shortcuts.length > 0 && (
+            {canWrite && shortcuts.length > 0 && (
               <div className="flex flex-wrap gap-1.5 mb-2.5">
                 {shortcuts.map(s => {
                   const done = patient.todos.some(t => t.task === s.task);
@@ -874,7 +882,8 @@ const RoundMode: React.FC = () => {
               </div>
             )}
 
-            <div className="space-y-1.5 mb-2">
+            <WriteArea permission="rounds:write" quiet>
+            <div className="space-y-1.5 mb-1.5">
               {pendingTodos.map(todo => (
                 <div key={todo.id} className="flex items-center rounded-lg border border-line overflow-hidden">
                   <button
@@ -893,8 +902,12 @@ const RoundMode: React.FC = () => {
                   </button>
                 </div>
               ))}
+            </div>
+            </WriteArea>
+            <div className="space-y-1.5 mb-2">
               {/* Finished orders fold into "3 done" (DoneFold). */}
               <DoneFold key={patient.ipNo} count={doneTodos.length}>
+                <WriteArea permission="rounds:write" quiet>
                 <div className="space-y-1.5">
                   {doneTodos.map(todo => (
                     <div key={todo.id} className="flex items-center rounded-lg border border-line overflow-hidden">
@@ -915,10 +928,11 @@ const RoundMode: React.FC = () => {
                     </div>
                   ))}
                 </div>
+                </WriteArea>
               </DoneFold>
             </div>
             {/* Add new todo — Enter submits and refocuses for next item */}
-            <div className="flex gap-2">
+            {canWrite && <div className="flex gap-2">
               <input
                 ref={todoInputRef}
                 type="text"
@@ -937,7 +951,7 @@ const RoundMode: React.FC = () => {
               >
                 <Plus className="w-4 h-4" />
               </button>
-            </div>
+            </div>}
           </div>
         </div>
       </div>
