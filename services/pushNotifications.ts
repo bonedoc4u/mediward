@@ -1,7 +1,8 @@
 /**
  * pushNotifications.ts
  * Critical-patient alerts shown by the device itself, no server required.
- * They fire when the ward list loads, so only while MediWard is open.
+ * They fire when the ward list loads or a patient on it changes, so only while
+ * MediWard is open.
  *
  * Alerts are shown through the app's service worker
  * (`registration.showNotification()`). That is the only way phones can show
@@ -16,7 +17,7 @@
  */
 
 import { Capacitor } from '@capacitor/core';
-import { Patient } from '../types';
+import { Patient, PatientStatus } from '../types';
 import { getSmartAlerts } from '../utils/smartAlerts';
 import { todayYmd } from '../utils/dates';
 
@@ -168,7 +169,8 @@ export async function clearShownAlerts(keepHospitalId?: string): Promise<void> {
 /**
  * Alert for each critical smart alert in the given hospital not already shown
  * today. Patients from any other hospital (or with no hospital) are skipped:
- * an alert must never show another hospital's patient.
+ * an alert must never show another hospital's patient. So are discharged ones:
+ * their old surgery date can still be today's.
  *
  * Lock-screen wording: ward, bed and the alert, never the patient's name
  * (agreed 11 Dec 2026).
@@ -191,6 +193,7 @@ export async function checkAndNotifyAlerts(patients: Patient[], hospitalId: stri
 
   for (const patient of patients) {
     if (patient.hospitalId !== hospitalId) continue;
+    if (patient.patientStatus === PatientStatus.Discharged) continue;
     for (const alert of getSmartAlerts(patient)) {
       if (alert.type !== 'critical') continue;
       const key = `${today}:${hospitalId}:${patient.ipNo}:${alert.message}`;

@@ -184,6 +184,8 @@ describe("an admin's unit choice", () => {
 
   it('is not widened by a "Load more" that answers late', async () => {
     Object.assign(auth, { user: admin, selectedUnit: 'all' });
+    // Every admitted patient is loaded by itself now; the button is left for when that fails.
+    mocks.active.mockRejectedValue(new Error('Failed to fetch'));
     const view = open('#/rounds');
     await waitFor(() => expect(api.hasMore).toBe(true));
     let answerMore!: (r: { patients: Patient[]; hasMore: boolean }) => void;
