@@ -32,7 +32,6 @@ import PatientCard from '../../../src/features/ward/PatientCard';
 import DailyRounds from '../../../components/DailyRounds';
 import CompactPatientRow from '../../../src/features/ward/CompactPatientRow';
 import { patientToRow, parsePatientRow } from '../../../services/patientService';
-import { resolveSaveConflict } from '../../../utils/saveConflict';
 
 const base = {
   ipNo: 'TEST-2', name: 'Existing Patient', mobile: '', age: 60, gender: 'Male', ward: 'Ortho A', bed: '7',
@@ -245,24 +244,6 @@ describe('saving and loading', () => {
 });
 
 describe('a phone with old data', () => {
-  const decide = async (local: Patient, remote: Patient, only?: string[]) =>
-    (await resolveSaveConflict(local, async () => remote, only)).kind;
-
-  it('asks before removing an allergy added elsewhere (audit F3)', async () => {
-    expect(await decide(p({ noKnownAllergies: true }), p({ drugAllergies: ['Penicillin'] }))).toBe('conflict');
-    expect(await decide(p({ drugAllergies: ['Sulfa'] }), p({ drugAllergies: ['Penicillin'] }))).toBe('conflict');
-  });
-
-  it('never holds back a newly added allergy', async () => {
-    expect(await decide(p({ drugAllergies: ['Penicillin'] }), p())).toBe('retry');
-    expect(await decide(p({ drugAllergies: ['Penicillin'] }), p({ noKnownAllergies: true }))).toBe('retry');
-    expect(await decide(p({ drugAllergies: ['penicillin', 'Sulfa'] }), p({ drugAllergies: ['Penicillin'] }))).toBe('retry');
-  });
-
-  it('an orders-only save is not affected', async () => {
-    expect(await decide(p(), p({ drugAllergies: ['Penicillin'] }), ['todos'])).toBe('retry');
-  });
-
   it('the window names the allergy that would be lost', () => {
     render(<ConcurrentEditModal onResolve={() => {}} conflict={{
       localPatient: p({ noKnownAllergies: true }), remotePatient: p({ drugAllergies: ['Penicillin'] }),

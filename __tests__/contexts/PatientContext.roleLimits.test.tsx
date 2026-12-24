@@ -163,11 +163,11 @@ describe('attending — round notes and orders only', () => {
 });
 
 describe('house surgeon — add and edit, no discharge, no removal', () => {
-  it('edits the diagnosis with a full save', async () => {
+  it('edits the diagnosis, and the save sends only the diagnosis', async () => {
     await renderAs('house_surgeon');
     await press('change diagnosis');
     expect(mocks.upsertPatient).toHaveBeenCalledTimes(1);
-    expect(mocks.upsertPatient.mock.calls[0][2]).toBeUndefined();     // whole record
+    expect(mocks.upsertPatient.mock.calls[0][2]).toEqual(['diagnosis']);
     expect(screen.getByTestId('diagnosis')).toHaveTextContent('# changed');
   });
 

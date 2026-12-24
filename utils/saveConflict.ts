@@ -1,61 +1,11 @@
 /**
- * saveConflict.ts — what a refused patient save means, and what to say.
+ * saveConflict.ts — words and checks for a patient save that did not go
+ * through because the record is gone or the server could not be asked. How two
+ * people's changes are kept apart is in src/features/patient/saving.
  *
- * A patient save is a conditional update: "change this record if it is
- * still at version N". When no record matches, upsertPatient throws
- * CONCURRENT_EDIT. That has four very different causes, and the app used to
- * call every one of them "modified by another user":
- *
- *  - gone        the record no longer exists (removed, erased, or deleted by
- *                an administrator). Seen 11 Dec 2026: a phone kept its old
- *                list after every patient was deleted, and each edit said
- *                "modified by another user".
- *  - unreachable the server could not be asked (offline, timeout).
- *  - retry       only the version moved (our own earlier save); nothing a
- *                person typed differs, so save again on the new version.
- *  - conflict    someone else really changed the record: let the user choose.
+ * Seen 11 Dec 2026: a phone kept its old list after every patient was deleted,
+ * and each edit said "modified by another user".
  */
-import type { Patient } from '../types';
-import { wouldLoseAllergy } from '../src/features/patient/allergyAnswer';
-
-/** Fields where a difference means a real clash between two people's edits. */
-export const MEANINGFUL_PATIENT_KEYS = [
-  'bed', 'ward', 'diagnosis', 'patientStatus', 'pacStatus',
-  'procedure', 'dos', 'dod', 'pod', 'management', 'unit',
-] as const;
-
-export type SaveConflictOutcome =
-  | { kind: 'gone' }
-  | { kind: 'unreachable' }
-  | { kind: 'retry'; remote: Patient }
-  | { kind: 'conflict'; remote: Patient };
-
-/**
- * Decide what a CONCURRENT_EDIT means by reading the record as it is now.
- * `onlyColumns` is set for an orders-only save: it sends no other column, so
- * a change to the other columns elsewhere is not a clash for it.
- */
-export async function resolveSaveConflict(
-  local: Patient,
-  fetchRemote: () => Promise<Patient | null>,
-  onlyColumns?: readonly string[],
-): Promise<SaveConflictOutcome> {
-  let remote: Patient | null;
-  try {
-    remote = await fetchRemote();
-  } catch {
-    return { kind: 'unreachable' };
-  }
-  if (!remote) return { kind: 'gone' };
-  // An allergy added elsewhere must never be erased silently. The other way
-  // round (this save adds one) is not a clash: holding it back would hide it.
-  const realDiff = !onlyColumns && (wouldLoseAllergy(local, remote) || MEANINGFUL_PATIENT_KEYS.some(
-    k => String((local as unknown as Record<string, unknown>)[k] ?? '') !==
-         String((remote as unknown as Record<string, unknown>)[k] ?? ''),
-  ));
-  return realDiff ? { kind: 'conflict', remote } : { kind: 'retry', remote };
-}
-
 /** The error a queued save throws when its patient no longer exists. */
 export const PATIENT_GONE_PREFIX = 'PATIENT_GONE:';
 

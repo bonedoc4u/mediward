@@ -34,27 +34,25 @@ import { sanitizeInput } from '../utils/sanitize';
 import { logAuditEvent } from '../services/auditLog';
 import {
   fetchActivePatients, fetchActivePatientsPage, fetchAllPatients,
-  upsertPatient, removePatient, PATIENT_PAGE_SIZE,
+  removePatient, PATIENT_PAGE_SIZE,
   fetchPatientById, renamePatientIpNo as renamePatientIpNoService,
-  describePatientChange,
 } from '../services/patientService';
 import { insertLab } from '../services/labsService';
 import { usePatientLabs } from '../src/features/labs/usePatientLabs';
 import { insertImaging, deleteImaging } from '../services/imagingService';
 import { saveRoundChecked, roundToRow, type RoundNoteStamp } from '../services/roundsService';
 import { insertVital } from '../services/vitalsService';
-import { enqueue, getRetryableQueue, getQueue, getDeadLetterQueue, getHeldOps, isAdmissionWaiting, describeOp, setQueueOwner, type QueuedOp } from '../services/syncQueue';
+import { enqueue, getRetryableQueue, getQueue, getDeadLetterQueue, getHeldOps, describeOp, setQueueOwner, type QueuedOp } from '../services/syncQueue';
 import { replayAdmission } from '../src/features/admission/replayAdmission';
 import { sendAdmission } from '../src/features/admission/sendAdmission';
 import { isSameAdmission, numberTakenMessage, takenOnThisPhone, type AdmitResult } from '../src/features/admission/admission';
 import { mergeHeldAdmission, renumberHeldAdmission } from '../services/heldAdmissions';
 import { isAdmissionOp, opPatientNumber } from '../services/queuedAdmission';
-import { drainQueue, replaySimpleOp, isSimpleOp, isAuthError, isRoleRefusal } from '../services/syncReplay';
-import { can, canChangePatient, isOrdersOnlyChange, ORDER_COLUMNS, deniedMessage, PERMISSION_DENIED_MESSAGE } from '../utils/permissions';
-import { queuePatientSave, readQueuedPatientSave } from '../services/patientSaveQueue';
-import {
-  resolveSaveConflict, patientGoneError, patientGoneMessage, saveUnreachableMessage, shouldRefreshOnResume,
-} from '../utils/saveConflict';
+import { drainQueue, replaySimpleOp, isSimpleOp, isAuthError } from '../services/syncReplay';
+import { can, deniedMessage, PERMISSION_DENIED_MESSAGE } from '../utils/permissions';
+import { readQueuedPatientSave } from '../services/patientSaveQueue';
+import { shouldRefreshOnResume } from '../utils/saveConflict';
+import { usePatientSaving, type ConcurrentEditConflict, type UpdateOptions } from '../src/features/patient/saving/usePatientSaving';
 import {
   registerServiceWorker,
   checkAndNotifyAlerts,
@@ -79,10 +77,7 @@ export type RoundSaveResult =
   | { status: 'conflict'; server: RoundNoteStamp };
 
 // ─── Context Shape ───
-export interface ConcurrentEditConflict {
-  localPatient: Patient;
-  remotePatient: Patient;
-}
+export type { ConcurrentEditConflict };
 
 export type FullListStatus = 'loading' | 'ready' | 'failed';
 
@@ -105,8 +100,8 @@ interface PatientContextType {
   /** Ask for the full list, now and after every reload of this scope. Never
    *  rejects: the outcome shows in `fullListStatus`. Call again to retry. */
   loadAllPatients: () => Promise<void>;
-  /** `quiet` skips the "<name> updated" toast (Round Mode ticks orders many times per patient). Failures are always shown. */
-  updatePatient: (patient: Patient, opts?: { quiet?: boolean }) => void;
+  /** Forms must pass `startedFrom`, see UpdateOptions. */
+  updatePatient: (patient: Patient, opts?: UpdateOptions) => void;
   /** Records a new (possibly second) surgery: archives the current procedure/dos
    *  into priorSurgeries (if one exists), sets the new ones as current, clears
    *  plannedDos. No-op if the patient isn't found. */
@@ -236,9 +231,6 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     fullListRef.current = next;
     setFullListState(next);
   }, []);
-
-  // ─── Concurrent edit conflict state ───
-  const [concurrentEditConflict, setConcurrentEditConflict] = useState<ConcurrentEditConflict | null>(null);
 
   // ─── Pagination state ───
   const [currentPage, setCurrentPage] = useState(0);
@@ -504,6 +496,8 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // The same sync without the "Syncing…" / "couldn't sync" notices, for retries
   // nobody asked for (the timer below, live updates reconnecting).
   const quietSyncRef = useRef<() => Promise<void>>(async () => {});
+  // Sends one waiting change to a stored patient. Filled in by usePatientSaving below.
+  const replaySaveRef = useRef<(op: QueuedOp) => Promise<void>>(async () => { throw new Error('network request failed: not ready'); });
   // Show the DLQ alert at most once per session so it doesn't re-fire on every tab-focus.
   const dlqAlertedRef = useRef(false);
 
@@ -565,8 +559,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       // drainQueue() removes a change from the phone only when this resolves.
       const executeOp = async (op: QueuedOp): Promise<void> => {
         if (op.type === 'upsert_patient') {
-          // `onlyColumns` is set for an orders-only save: send just those columns.
-          const { patient: qp, onlyColumns } = readQueuedPatientSave(op.payload);
+          const { patient: qp } = readQueuedPatientSave(op.payload);
           // Patch hospitalId in case the op was queued before this fix landed
           // (pre-fix ops have hospitalId = undefined, causing the re-insert to fail again).
           const withHid: Patient = qp.hospitalId
@@ -582,33 +575,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
             }
             return;
           }
-          try {
-            await upsertPatient(withHid, false, onlyColumns);
-          } catch (qErr) {
-            // CONCURRENT_EDIT in queue: another device updated the record while we were offline.
-            // Auto-resolve: if no meaningful field changed, adopt the remote timestamp and retry.
-            // This prevents 5× pointless retries → DLQ for a trivially resolvable conflict.
-            if (qErr instanceof Error && qErr.message.startsWith('CONCURRENT_EDIT:')) {
-              const outcome = await resolveSaveConflict(
-                withHid, () => fetchPatientById(withHid.ipNo, withHid.hospitalId ?? undefined), onlyColumns,
-              );
-              if (outcome.kind === 'retry') {
-                await upsertPatient({ ...withHid, version: outcome.remote.version, updatedAt: outcome.remote.updatedAt }, false, onlyColumns);
-              } else if (outcome.kind === 'conflict') {
-                throw new Error(
-                  `${withHid.name || withHid.ipNo}: offline edit not applied — record was changed on another device.`,
-                );
-              } else if (outcome.kind === 'gone') {
-                // Removed or erased since: set aside at once (dead-letter queue), no retries.
-                throw patientGoneError(withHid.name || withHid.ipNo);
-              } else {
-                // Could not check: keep it queued without using up a retry.
-                throw new Error('network request failed: could not check the record before saving');
-              }
-            } else {
-              throw qErr;
-            }
-          }
+          await replaySaveRef.current(op);
         } else if (op.type === 'insert_lab') {
           const { patientId, hospitalId: labHid, result } = op.payload as { patientId: string; hospitalId?: string; result: LabResult };
           await insertLab(patientId, result, labHid);
@@ -933,27 +900,13 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // ─── Patient CRUD ───
 
-  // Every successful save MUST refresh the cached patient's version — the DB
-  // bumps `version` on every UPDATE via trigger, and upsertPatient's optimistic
-  // lock compares against this cached value. Skipping this step means the NEXT
-  // save (even seconds later, same user, same session) compares against a
-  // stale version and gets misreported as a peer conflict against no one.
-  const applyServerVersion = useCallback((ipNo: string, version: number | undefined) => {
-    if (version == null) return;
-    setPatients(prev => {
-      const next = prev.map(p => p.ipNo === ipNo ? { ...p, version } : p);
-      saveActiveCache(next, effectiveHospitalId);
-      return next;
-    });
-  }, [effectiveHospitalId]);
-
   // ─── Role limits (audit SEC-06) ───
   // Every save below first asks the role table. The database enforces the
   // same table; these checks only spare the user a save that would be refused.
   // They read userRef, not `user`: several of these callbacks have fixed
   // dependency lists and would otherwise keep the user from the first render.
   // Updated before the screen is painted, not after: the role check in
-  // updatePatient compares against this, and a tap in the gap found no record
+  // updatePatient (usePatientSaving) compares against this, and a tap in the gap found no record
   // (canChangePatient then has nothing to compare with).
   const patientsRef = useRef(patients);
   useLayoutEffect(() => { patientsRef.current = patients; }, [patients]);
@@ -963,121 +916,26 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return false;
   }, []);
 
-  /** The database refused a save because of the role: say so and show what the server really holds. */
-  const revertAfterRefusal = useCallback((ipNo: string) => {
-    toast.error(PERMISSION_DENIED_MESSAGE);
-    fetchPatientById(ipNo, user?.hospitalId)
-      .then(remote => setPatients(prev => enrichPatientData(
-        remote ? prev.map(p => (p.ipNo === ipNo ? remote : p)) : prev.filter(p => p.ipNo !== ipNo),
-      )))
-      .catch(() => { /* offline: the next refresh corrects the list */ });
-  }, [user?.hospitalId]);
-
-  const updatePatient = useCallback((updatedPatient: Patient, opts?: { quiet?: boolean }) => {
-    const before = patientsRef.current.find(p => p.ipNo === updatedPatient.ipNo);
-    const change = describePatientChange(before, updatedPatient);
-    if (!canChangePatient(userRef.current, change)) { refuse(); return; }
-    // Orders are stored inside the patient record. When nothing but the orders
-    // changed, only that column is sent: a user who may write orders but not
-    // edit the patient must not send the other columns at all.
-    const only = isOrdersOnlyChange(change) ? ORDER_COLUMNS : undefined;
-    // Sanitize user-editable text fields (same protection as addPatient)
-    const sanitized = {
-      ...updatedPatient,
-      name:      sanitizeInput(updatedPatient.name),
-      diagnosis: sanitizeInput(updatedPatient.diagnosis),
-      procedure: updatedPatient.procedure ? sanitizeInput(updatedPatient.procedure) : undefined,
-    };
+  /** Change the list on screen and the copy kept on the phone. */
+  const changeList = useCallback((change: (prev: Patient[]) => Patient[] | null) => {
     setPatients(prev => {
-      const next = enrichPatientData(
-        prev.map(p => p.ipNo === sanitized.ipNo ? sanitized : p),
-      );
+      const changed = change(prev);
+      if (!changed) return prev;
+      const next = enrichPatientData(changed);
       saveActiveCache(next, effectiveHospitalId);
       return next;
     });
-    const isDischarge = sanitized.patientStatus === 'Discharged';
-    if (isAdmissionWaiting(sanitized.ipNo)) {
-      // Not on the server yet: the change joins the waiting admission.
-      queuePatientSave(sanitized, only);
-      if (!opts?.quiet) toast.warning('Saved locally — will sync when online.');
-      return;
-    }
-    upsertPatient(sanitized, false, only)
-      .then(newVersion => {
-        applyServerVersion(sanitized.ipNo, newVersion);
-        if (!opts?.quiet) toast.success(`${sanitized.name} updated`);
-        if (isDischarge) hapticSuccess();
-      })
-      .catch(err => {
-        console.error('[Patients] updatePatient failed:', err);
-        if (err instanceof Error && err.message.startsWith('CONCURRENT_EDIT:')) {
-          // Read the record as it is now to find out what the refusal means
-          // (utils/saveConflict.ts). It used to say "modified by another user"
-          // for every cause, including a patient that no longer exists.
-          void resolveSaveConflict(
-            sanitized, () => fetchPatientById(sanitized.ipNo, user?.hospitalId), only,
-          ).then(outcome => {
-            if (outcome.kind === 'gone') {
-              setPatients(prev => {
-                const next = removePatientsFromList(prev, [sanitized.ipNo]);
-                if (!next) return prev;
-                saveActiveCache(next, effectiveHospitalId);
-                return next;
-              });
-              toast.error(patientGoneMessage(sanitized.name));
-              void refreshListRef.current();
-              return;
-            }
-            if (outcome.kind === 'unreachable') {
-              // Kept on the phone. The replay checks the record again before
-              // saving, so this can never overwrite someone else's change.
-              queuePatientSave(sanitized, only);
-              toast.warning(saveUnreachableMessage(sanitized.name));
-              return;
-            }
-            const { remote } = outcome;
-            if (outcome.kind === 'retry') {
-              // Only the version/timestamp diverged (e.g. our own prior save on this
-              // patient bumped it and our cache was never refreshed). Re-save with the
-              // server's version so the conditional check passes.
-              upsertPatient({ ...sanitized, version: remote.version, updatedAt: remote.updatedAt }, false, only)
-                .then(newVersion => {
-                  applyServerVersion(sanitized.ipNo, newVersion);
-                  if (!opts?.quiet) toast.success(`${sanitized.name} updated`);
-                  if (isDischarge) hapticSuccess();
-                })
-                .catch(() => {
-                  // Enqueue with the remote's version so the next replay passes the conditional check
-                  queuePatientSave({ ...sanitized, version: remote.version, updatedAt: remote.updatedAt }, only);
-                  toast.warning('Saved locally — will sync when online.');
-                });
-              return;
-            }
-            // Real conflict — show the dialog so the user can decide
-            setConcurrentEditConflict({ localPatient: sanitized, remotePatient: remote });
-          });
-          return; // do NOT enqueue a stale overwrite
-        }
-        if (isRoleRefusal(err)) {
-          revertAfterRefusal(sanitized.ipNo);
-          return; // do NOT enqueue: the answer would be the same every time
-        }
-        if (isAuthError(err)) {
-          setSessionExpired(true);
-          // Enqueue so the edit is not silently lost — will replay with a fresh session
-          // after the user logs back in.
-          queuePatientSave(sanitized, only);
-          toast.error('Session expired — log in again. Your edit is saved locally and will sync after login.');
-          return;
-        }
-        queuePatientSave(sanitized, only);
-        toast.warning('Saved locally — will sync when online.');
-      });
-    if (user) {
-      logAuditEvent(user.id, user.name, 'UPDATE', 'patient', sanitized.ipNo,
-        `Updated: ${sanitized.name} (Bed ${sanitized.bed})`);
-    }
-  }, [user, applyServerVersion, refuse, revertAfterRefusal]);
+  }, [setPatients, effectiveHospitalId]);
+
+  const refreshList = useCallback(() => { void refreshListRef.current(); }, []);
+  const sendWaiting = useCallback(() => { void quietSyncRef.current(); }, []);
+  const onSessionExpired = useCallback(() => setSessionExpired(true), []);
+  const {
+    updatePatient, replayPatientSave, concurrentEditConflict, resolveConcurrentEdit,
+  } = usePatientSaving({
+    user, userRef, patientsRef, changeList, refuse, refreshList, sendWaiting, onSessionExpired,
+  });
+  useLayoutEffect(() => { replaySaveRef.current = replayPatientSave; }, [replayPatientSave]);
 
   const addSurgery = useCallback((ipNo: string, newProcedure: string, newDos: string) => {
     const patient = patients.find(p => p.ipNo === ipNo);
@@ -1375,55 +1233,6 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     return found;
   }, [user]);
-
-  const resolveConcurrentEdit = useCallback((choice: 'local' | 'remote') => {
-    if (!concurrentEditConflict) return;
-    const { localPatient, remotePatient } = concurrentEditConflict;
-    setConcurrentEditConflict(null);
-
-    if (choice === 'local') {
-      // Force-save: unconditional UPDATE (forceUpdate=true bypasses the updated_at match)
-      const forced = localPatient;
-      upsertPatient(forced, true)
-        .then(async () => {
-          toast.success(`${forced.name} saved (overwrite).`);
-          // Re-fetch to restore the server's version/updated_at, preventing
-          // subsequent saves from comparing against a stale lock value (Bug #3 fix)
-          try {
-            const refreshed = await fetchPatientById(forced.ipNo, user?.hospitalId);
-            if (refreshed) {
-              setPatients(prev => {
-                const next = enrichPatientData(
-                  prev.map(p => p.ipNo === refreshed.ipNo ? refreshed : p),
-                );
-                saveActiveCache(next, effectiveHospitalId);
-                return next;
-              });
-            }
-          } catch { /* non-blocking — local state will still work */ }
-        })
-        .catch(err => {
-          if (err instanceof Error && err.message.startsWith('FORCE_SAVE_BLOCKED:')) {
-            // RLS rejected the write (e.g. session no longer resolves to a hospital) —
-            // nothing was saved. Say so plainly instead of the generic retry message,
-            // since "try again" won't help without a fresh login.
-            toast.error(`${forced.name} was NOT saved — your session may have expired. Log out and back in, then retry.`);
-            return;
-          }
-          toast.error('Force-save failed. Please try again.');
-        });
-    } else {
-      // Keep remote: update local state to the server's version
-      setPatients(prev => {
-        const next = enrichPatientData(
-          prev.map(p => p.ipNo === remotePatient.ipNo ? remotePatient : p),
-        );
-        saveActiveCache(next, effectiveHospitalId);
-        return next;
-      });
-      toast.success(`Showing latest version of ${remotePatient.name}.`);
-    }
-  }, [concurrentEditConflict, user?.hospitalId]);
 
   const fullListStatus: FullListStatus = fullList?.scope === scope ? fullList.status : 'loading';
 

@@ -1,29 +1,35 @@
 /**
  * patientSaveQueue.ts
- * Puts a patient save into the offline queue, remembering when it is an
- * orders-only save (see upsertPatient's `onlyColumns`).
+ * Puts a patient save into the offline queue. The queue keeps ONE save per
+ * patient: a new one is added to the waiting one (see combineSaves).
  */
-import { Patient } from '../types';
-import { enqueue, getQueue } from './syncQueue';
+import type { Patient } from '../types';
+import type { PatientEdit } from '../src/features/patient/saving/patientEdit';
+import { combineSaves, type QueuedPatientSave } from '../src/features/patient/saving/queuedSave';
+import { enqueue, getQueue, rewriteQueue, type QueuedOp } from './syncQueue';
 
-/** A queued patient save. `onlyColumns` is set when only those columns must be sent. */
-export type QueuedPatientSave = Patient & { onlyColumns?: readonly string[] };
-
-export function queuePatientSave(patient: Patient, onlyColumns?: readonly string[]): void {
-  // The queue keeps ONE save per patient: a new one replaces the old one.
-  // An orders-only save must never replace a waiting full save, or the other
-  // fields of that full save would be dropped. In that case queue the full
-  // record (it already holds the new orders).
-  const fullSaveWaiting = getQueue().some(op =>
-    op.type === 'upsert_patient'
-    && (op.payload as QueuedPatientSave | undefined)?.ipNo === patient.ipNo
-    && !(op.payload as QueuedPatientSave).onlyColumns,
-  );
-  enqueue('upsert_patient', onlyColumns && !fullSaveWaiting ? { ...patient, onlyColumns } : patient);
+/** The save waiting for this patient, if any. */
+export function waitingSave(ipNo: string): QueuedOp | undefined {
+  return getQueue().find(op => op.type === 'upsert_patient' && (op.payload as Patient | undefined)?.ipNo === ipNo);
 }
 
-/** Splits a queued save back into the patient and its column limit. */
-export function readQueuedPatientSave(payload: unknown): { patient: Patient; onlyColumns?: readonly string[] } {
-  const { onlyColumns, ...patient } = payload as QueuedPatientSave;
-  return { patient: patient as Patient, onlyColumns };
+/** Leave out `edit` only for a patient the server does not have yet: that one is sent whole. */
+export function queuePatientSave(patient: Patient, edit?: PatientEdit, checkFirst?: boolean): void {
+  const save: QueuedPatientSave = { ...patient, ...(edit ? { edit } : {}), ...(checkFirst ? { checkFirst } : {}) };
+  const waiting = waitingSave(patient.ipNo);
+  enqueue('upsert_patient', waiting ? combineSaves(waiting.payload as QueuedPatientSave, save) : save);
+}
+
+/** Part of a waiting save has arrived: keep only the rest. */
+export function keepOnly(id: string, edit: PatientEdit): void {
+  rewriteQueue(ops => ops.map(op =>
+    op.id === id ? { ...op, payload: { ...(op.payload as QueuedPatientSave), edit, checkFirst: true } } : op));
+}
+
+/** Splits a queued save back into the patient and what is to be sent. */
+export function readQueuedPatientSave(payload: unknown): {
+  patient: Patient; edit?: PatientEdit; onlyColumns?: readonly string[]; checkFirst: boolean;
+} {
+  const { edit, onlyColumns, checkFirst, ...patient } = payload as QueuedPatientSave;
+  return { patient: patient as Patient, edit, onlyColumns, checkFirst: !!checkFirst };
 }

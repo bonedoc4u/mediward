@@ -11,7 +11,8 @@ import BottomSheetPicker from '../ui/BottomSheetPicker';
 interface Props {
   patient: Patient;
   wardOptions: string[];
-  onSave: (bed: string, ward: Ward) => void;
+  /** `startedFrom`: the patient as shown when the sheet was opened. */
+  onSave: (bed: string, ward: Ward, startedFrom: Patient) => void;
   onClose: () => void;
 }
 
@@ -19,6 +20,7 @@ const INPUT =
   'w-full px-4 py-3 min-h-[48px] border border-slate-200 rounded-2xl text-base text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent';
 
 const MoveBedSheet: React.FC<Props> = ({ patient, wardOptions, onSave, onClose }) => {
+  const [startedFrom] = useState(patient);
   const [bed, setBed] = useState(patient.bed);
   const [ward, setWard] = useState<Ward>(patient.ward);
 
@@ -28,7 +30,7 @@ const MoveBedSheet: React.FC<Props> = ({ patient, wardOptions, onSave, onClose }
   const handleSave = () => {
     const trimmed = bed.trim();
     if (!trimmed) return;
-    onSave(trimmed, ward);
+    onSave(trimmed, ward, startedFrom);
     onClose();
   };
 

@@ -5,40 +5,12 @@
  * gone stale.
  */
 import { describe, it, expect } from 'vitest';
-import type { Patient } from '../types';
 import {
-  resolveSaveConflict, isPatientGoneError, patientGoneError,
+  isPatientGoneError, patientGoneError,
   shouldRefreshOnResume, LIST_REFRESH_AFTER_MS, patientGoneMessage,
 } from '../utils/saveConflict';
 
-const p = (extra: Partial<Patient> = {}): Patient =>
-  ({ ipNo: 'TEST-1', name: 'Fake Patient', bed: '4', diagnosis: 'Fracture', version: 3, ...extra }) as unknown as Patient;
-
-describe('resolveSaveConflict', () => {
-  it('says the record is gone when it no longer exists (the 11 Dec bug)', async () => {
-    expect(await resolveSaveConflict(p(), async () => null)).toEqual({ kind: 'gone' });
-  });
-
-  it('says the server was unreachable when the check itself fails', async () => {
-    const out = await resolveSaveConflict(p(), async () => { throw new Error('Failed to fetch'); });
-    expect(out).toEqual({ kind: 'unreachable' });
-  });
-
-  it('saves again when only the version moved', async () => {
-    const remote = p({ version: 4 });
-    expect(await resolveSaveConflict(p(), async () => remote)).toEqual({ kind: 'retry', remote });
-  });
-
-  it('reports a real clash when someone else changed a clinical field', async () => {
-    const remote = p({ version: 4, bed: '9' });
-    expect(await resolveSaveConflict(p(), async () => remote)).toEqual({ kind: 'conflict', remote });
-  });
-
-  it('does not count other columns as a clash for an orders-only save', async () => {
-    const remote = p({ version: 4, bed: '9' });
-    expect(await resolveSaveConflict(p(), async () => remote, ['management'])).toEqual({ kind: 'retry', remote });
-  });
-
+describe('patientGoneMessage', () => {
   it('never blames another user when the record is gone', () => {
     expect(patientGoneMessage('Ratheesh')).not.toMatch(/another user/i);
     expect(patientGoneMessage('Ratheesh')).toMatch(/no longer in MediWard/);

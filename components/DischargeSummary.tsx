@@ -544,11 +544,17 @@ const DEFAULT_DAMA = (p: Patient): DamaSummary => ({
   residentDoctor: '',
 });
 
-const DamaFormComponent: React.FC<{ patient: Patient; onUpdate: (p: Patient) => void }> = ({ patient, onUpdate }) => {
+const DamaFormComponent: React.FC<{ patient: Patient; onUpdate: (p: Patient, opts?: { startedFrom?: Patient }) => void }> = ({ patient, onUpdate }) => {
   const [form, setForm] = useState<DamaSummary>(patient.damaSummary ?? DEFAULT_DAMA(patient));
   const [saved, setSaved] = useState(false);
   const upd = <K extends keyof DamaSummary>(k: K, v: DamaSummary[K]) => { setForm(f => ({ ...f, [k]: v })); setSaved(false); };
-  const handleSave = () => { onUpdate({ ...patient, damaSummary: form }); setSaved(true); };
+  const startedFrom = useRef(patient);
+  const handleSave = () => {
+    const next = { ...patient, damaSummary: form };
+    onUpdate(next, { startedFrom: startedFrom.current });
+    startedFrom.current = next;
+    setSaved(true);
+  };
   return (
     <div className="space-y-4">
       {/* Confirmed by reading (not assumed): this is the DAMA warning banner the task
@@ -621,11 +627,17 @@ const DEFAULT_DEATH = (p: Patient): DeathSummary => ({
   residentDoctor: '',
 });
 
-const DeathFormComponent: React.FC<{ patient: Patient; onUpdate: (p: Patient) => void }> = ({ patient, onUpdate }) => {
+const DeathFormComponent: React.FC<{ patient: Patient; onUpdate: (p: Patient, opts?: { startedFrom?: Patient }) => void }> = ({ patient, onUpdate }) => {
   const [form, setForm] = useState<DeathSummary>(patient.deathSummary ?? DEFAULT_DEATH(patient));
   const [saved, setSaved] = useState(false);
   const upd = <K extends keyof DeathSummary>(k: K, v: DeathSummary[K]) => { setForm(f => ({ ...f, [k]: v })); setSaved(false); };
-  const handleSave = () => { onUpdate({ ...patient, deathSummary: form, patientStatus: PatientStatus.Discharged, dod: form.dateTimeOfDeath.split('T')[0] }); setSaved(true); };
+  const startedFrom = useRef(patient);
+  const handleSave = () => {
+    const next = { ...patient, deathSummary: form, patientStatus: PatientStatus.Discharged, dod: form.dateTimeOfDeath.split('T')[0] };
+    onUpdate(next, { startedFrom: startedFrom.current });
+    startedFrom.current = next;
+    setSaved(true);
+  };
   return (
     <div className="space-y-4">
       {/*
@@ -730,7 +742,7 @@ const DeathFormComponent: React.FC<{ patient: Patient; onUpdate: (p: Patient) =>
 // ─── Discharge Document Form ───
 const DischargeForm: React.FC<{
   patient: Patient;
-  onUpdate: (p: Patient) => void;
+  onUpdate: (p: Patient, opts?: { startedFrom?: Patient }) => void;
   onBack: () => void;
   onReadmit: (p: Patient) => void;
 }> = ({ patient, onUpdate, onBack, onReadmit }) => {
@@ -742,8 +754,12 @@ const DischargeForm: React.FC<{
   const [confirmReadmit, setConfirmReadmit] = useState(false);
   const [docMode, setDocMode] = useState<'discharge' | 'dama' | 'death'>('discharge');
 
+  // The record as it was when this form was filled in, or last saved.
+  const startedFrom = useRef(patient);
+
   // Reset if patient changes
   useEffect(() => {
+    startedFrom.current = patient;
     setSummary(patient.dischargeSummary || buildDefaultSummary(patient));
   }, [patient.ipNo]);
 
@@ -753,7 +769,9 @@ const DischargeForm: React.FC<{
   }, []);
 
   const handleSave = useCallback(() => {
-    onUpdate({ ...patient, dischargeSummary: summary });
+    const next = { ...patient, dischargeSummary: summary };
+    onUpdate(next, { startedFrom: startedFrom.current });
+    startedFrom.current = next;
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
   }, [patient, summary, onUpdate]);

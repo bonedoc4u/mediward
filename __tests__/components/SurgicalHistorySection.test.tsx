@@ -63,7 +63,7 @@ describe('SurgicalHistorySection', () => {
       pacStatus: PacStatus.Pending,
       pacFlow: undefined,
       preOpChecklist: undefined,
-    }));
+    }), { startedFrom: patient });
   });
 
   it('does not show "Add another surgery" when canEdit is false', () => {

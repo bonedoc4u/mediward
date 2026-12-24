@@ -4,7 +4,7 @@
  *
  * Guarantees:
  *  - Operations replay in insertion order (seq field).
- *  - upsert_patient is deduplicated per ipNo — only the latest payload is kept.
+ *  - upsert_patient is deduplicated per ipNo — one save per patient.
  *  - Failed ops are retried with exponential backoff (2^attempt seconds).
  *  - After MAX_ATTEMPTS, the op is dropped and incrementAttempts() returns
  *    { dropped: true } so the caller can surface a user-facing error.
@@ -27,6 +27,7 @@
 
 import { Preferences } from '@capacitor/preferences';
 import { changesFor, isAdmissionOp, opPatientNumber } from './queuedAdmission';
+import { combineSaves, type QueuedPatientSave } from '../src/features/patient/saving/queuedSave';
 
 export type QueuedOpType =
   | 'upsert_patient'
@@ -432,6 +433,10 @@ export function retryDeadLetterOp(id: string): void {
   _persistDlq(_dlq.filter(o => !ids.has(o.id)));
   // Keep the original owner: an admin pressing Retry must not become the author.
   for (const o of group) {
-    _enqueueFor(o.userId ? { id: o.userId, name: o.userName } : (_owner ?? _lastOwner), o.type, o.payload);
+    // A newer save of the same patient may be waiting: add it to this older one, never lose it.
+    const newer = o.type === 'upsert_patient' && _cache.find(w =>
+      w.type === 'upsert_patient' && w.userId === o.userId && !_isHeld(w) && opPatientNumber(w) === opPatientNumber(o));
+    const payload = newer ? combineSaves(o.payload as QueuedPatientSave, newer.payload as QueuedPatientSave) : o.payload;
+    _enqueueFor(o.userId ? { id: o.userId, name: o.userName } : (_owner ?? _lastOwner), o.type, payload);
   }
 }
