@@ -57,6 +57,8 @@ export interface QueuedOp {
   held?: { holder?: { label: string; visible: boolean } };
   /** Recorded for a held new patient: the id of that admission. */
   heldFor?: string;
+  /** Someone else changed the same thing: waits for this user's choice (see clashStore.ts). */
+  asking?: { server: Record<string, unknown>; groups: string[] };
 }
 
 export interface QueueOwner {
@@ -93,7 +95,7 @@ let _owner: QueueOwner | null = null;
 let _lastOwner: QueueOwner | null = null;
 
 const _isMine = (op: QueuedOp): boolean => (op.userId ?? null) === (_owner?.id ?? null);
-const _isHeld = (op: QueuedOp): boolean => !!op.held || !!op.heldFor;
+const _isHeld = (op: QueuedOp): boolean => !!op.held || !!op.heldFor || !!op.asking;
 
 /**
  * Tell the queue who is signed in (null = nobody). Call on every sign-in and
@@ -211,16 +213,16 @@ export function onQueueChange(listener: () => void): () => void {
 
 // ─── Public API (synchronous — uses in-memory cache) ─────────────────────────
 
-export function enqueue(type: QueuedOpType, payload: unknown): void {
-  _enqueueFor(_owner ?? _lastOwner, type, payload);
+export function enqueue(type: QueuedOpType, payload: unknown, asking?: QueuedOp['asking']): void {
+  _enqueueFor(_owner ?? _lastOwner, type, payload, asking);
 }
 
-function _enqueueFor(owner: QueueOwner | null, type: QueuedOpType, payload: unknown): void {
+function _enqueueFor(owner: QueueOwner | null, type: QueuedOpType, payload: unknown, asking?: QueuedOp['asking']): void {
   const queue = [..._cache];
   const ownerId = owner?.id;
 
   // Deduplication: for upsert_patient, replace existing queued op for same patient
-  if (type === 'upsert_patient' && payload && typeof payload === 'object') {
+  if (type === 'upsert_patient' && !asking && payload && typeof payload === 'object') {
     const ipNo = (payload as Record<string, unknown>).ipNo as string | undefined;
     if (ipNo) {
       const idx = queue.findIndex(
@@ -268,6 +270,7 @@ function _enqueueFor(owner: QueueOwner | null, type: QueuedOpType, payload: unkn
     payload,
     queuedAt: new Date().toISOString(),
     attempts: 0,
+    ...(asking ? { asking } : {}),
     ...(owner ? { userId: owner.id, userName: owner.name } : {}),
   });
   _persist(queue);
@@ -287,7 +290,12 @@ export function getQueue(): QueuedOp[] {
 
 /** The signed-in user's held ops: new patients whose number is used, and what was recorded for them. */
 export function getHeldOps(): QueuedOp[] {
-  return _cache.filter(op => _isMine(op) && _isHeld(op));
+  return _cache.filter(op => _isMine(op) && (!!op.held || !!op.heldFor));
+}
+
+/** The signed-in user's edits that wait for a choice. */
+export function getAskingOps(): QueuedOp[] {
+  return _cache.filter(op => _isMine(op) && !!op.asking);
 }
 
 /** Change the stored queue in one step. For heldAdmissions.ts; screens use the functions here. */

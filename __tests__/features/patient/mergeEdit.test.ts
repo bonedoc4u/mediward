@@ -118,7 +118,8 @@ describe('the same thing changed twice', () => {
   it('"keep mine" changes only what clashed, and asks again if they save once more', () => {
     const server = { ...base, ward: 'B', mobile: '9222222222' };
     const mine = keepMine(edit({ bed: '5' }), server, ['bed']);
-    expect(mergeEdit(mine, server)).toEqual({ write: { bed: '5' }, clashes: [] });
+    // my bed in their ward would be a place nobody chose
+    expect(mergeEdit(mine, server)).toEqual({ write: { ward: 'A', bed: '5' }, clashes: [] });
     expect(mergeEdit(mine, { ...server, ward: 'C' }).clashes).toEqual(['bed']);
   });
   it('"keep mine" can replace a named allergy with "none known", once it was shown', () => {

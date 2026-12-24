@@ -70,10 +70,13 @@ function mergeAllergies(edit: PatientEdit, server: Row): Row | null {
   return { drug_allergies: merged, no_known_allergies: noneKnown ?? false };
 }
 
-/** This person's own version of the groups that clash. An allergy answer is one whole: the names and "none known". */
+/** One answer in several columns: my bed in someone else's ward is a place nobody chose. */
+const WHOLE = ['allergies', 'bed'];
+
+/** This person's own version of the groups that clash. */
 export const myVersion = (edit: PatientEdit, clashes: readonly string[]): Row =>
   Object.fromEntries(Object.entries(edit)
-    .filter(([c, change]) => clashes.includes(groupOf(c)) && (groupOf(c) === 'allergies' || isChanged(change)))
+    .filter(([c, change]) => clashes.includes(groupOf(c)) && (WHOLE.includes(groupOf(c)) || isChanged(change)))
     .map(([c, change]) => [c, change.to]));
 
 /** The person saw the server's record and chose their own version of the groups that clash. */

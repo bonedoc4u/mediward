@@ -23,6 +23,7 @@ import { holdAdmission, NumberTakenError } from './heldAdmissions';
 import { saveRoundChecked, toColumns, type RoundRowWrite } from './roundsService';
 import { clearDraftIfSent, combineNotes } from '../src/features/rounds/roundNotes';
 import { isPatientGoneError } from '../utils/saveConflict';
+import { ClashError, turnIntoQuestion } from '../src/features/patient/clash/clashStore';
 
 /** Returns true when the error indicates an expired/invalid JWT session. */
 export function isAuthError(err: unknown): boolean {
@@ -151,6 +152,8 @@ export interface DrainResult {
   dropped: Array<{ opType?: QueuedOpType; label?: string; reason?: 'role' | 'gone' }>;
   /** New patients whose IP number is someone else's: held with everything recorded for them. */
   held: Array<{ ipNo: string; name: string }>;
+  /** Edits of something a colleague changed too: kept until the user chooses. */
+  asked: number;
 }
 
 /** Changes for a new patient wait until that patient is on the server. */
@@ -174,6 +177,8 @@ function mustWait(op: QueuedOp, queue: readonly QueuedOp[]): boolean {
  *    exists                 removed or erased (11 Dec 2026), so no retries.
  *  - IP number is someone  → held on the phone, with everything recorded for
  *    else's                 that patient, until the user gives the right number.
+ *  - both people changed → becomes a question to the user, who sees both
+ *    the same thing         values. Kept on the phone until answered.
  *  - refused by server    → kept with backoff; after MAX_ATTEMPTS it moves to
  *                           the dead-letter queue (still on the phone, shown
  *                           in Settings → Advanced) and is reported in `dropped`.
@@ -181,7 +186,7 @@ function mustWait(op: QueuedOp, queue: readonly QueuedOp[]): boolean {
  * Only one replay runs at a time (see `drainQueue` below).
  */
 async function runDrain(execute: (op: QueuedOp) => Promise<void>): Promise<DrainResult> {
-  const result: DrainResult = { synced: 0, stoppedBy: null, dropped: [], held: [] };
+  const result: DrainResult = { synced: 0, stoppedBy: null, dropped: [], held: [], asked: 0 };
 
   for (const op of getRetryableQueue()) {
     // Held, or set aside with its admission, since this list was made.
@@ -192,6 +197,11 @@ async function runDrain(execute: (op: QueuedOp) => Promise<void>): Promise<Drain
       dequeue(op.id);
       result.synced += 1;
     } catch (err) {
+      if (err instanceof ClashError) {
+        turnIntoQuestion(op.id, err.found);
+        result.asked += 1;
+        continue;
+      }
       console.error(`[SyncQueue] op ${op.type} failed:`, err);
       if (isAuthError(err)) {
         result.stoppedBy = 'auth';
