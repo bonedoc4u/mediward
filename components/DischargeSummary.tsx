@@ -7,6 +7,7 @@ import {
   CheckCircle, LogOut, RotateCcw, AlertTriangle, Plus, X as XIcon, Pill,
 } from 'lucide-react';
 import BottomSheetPicker from './ui/BottomSheetPicker';
+import FullListNotice from './discharge/FullListNotice';
 import { todayYmd } from '../utils/dates';
 import AllergyStatus from '../src/features/patient/AllergyStatus';
 import { allergyPrintText } from '../src/features/patient/allergyPrint';
@@ -1235,6 +1236,7 @@ const DischargedList: React.FC<{
   onSelect: (id: string) => void;
   onReadmit: (p: Patient) => void;
 }> = ({ patients, onSelect, onReadmit }) => {
+  const { fullListStatus, loadAllPatients } = useApp();
   const [search, setSearch] = useState('');
 
   const filtered = useMemo(() =>
@@ -1262,8 +1264,10 @@ const DischargedList: React.FC<{
         </div>
       </div>
 
-      {/* List */}
-      {filtered.length === 0 ? (
+      <FullListNotice status={fullListStatus} onRetry={loadAllPatients} />
+
+      {/* List. "None" is only true once every patient has been loaded. */}
+      {filtered.length === 0 ? fullListStatus === 'ready' && (
         <div className="p-12 flex flex-col items-center justify-center text-ink-muted">
           <LogOut className="w-10 h-10 mb-3 opacity-30" />
           <p className="font-medium">{patients.length === 0 ? 'No discharged patients yet.' : 'No results found.'}</p>
