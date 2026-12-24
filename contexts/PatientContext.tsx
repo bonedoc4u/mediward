@@ -329,6 +329,29 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const firstPageScopeRef = useRef('');
   const wantedFullScopeRef = useRef('');
 
+  // The scope on screen right now, for work that finishes later.
+  const currentScopeRef = useRef(scope);
+  useEffect(() => { currentScopeRef.current = scope; }, [scope]);
+
+  const alertsReadyRef = useRef<Promise<void> | null>(null);
+
+  /**
+   * Alert for the critical ones among patients that JUST came from the server.
+   * Every load and live update must pass through here, never a copy saved on
+   * the phone. Each alert shows once a day, so checking again is harmless.
+   * Alerts only if already allowed: permission is asked only from the
+   * notification panel's "Turn on" button, never on load.
+   */
+  const alertForFresh = useCallback(async (fresh: Patient[]) => {
+    await (alertsReadyRef.current ??= registerServiceWorker()); // phones show alerts through it
+    // Signed out, or another unit or hospital chosen since: not theirs to see.
+    if (!scope || currentScopeRef.current !== scope) return;
+    await checkAndNotifyAlerts(patientsInScope(fresh, listScope), listScope.hospitalId);
+  }, [scope, listScope]);
+  // For the live-update handler, which outlives a change of unit.
+  const alertForFreshRef = useRef(alertForFresh);
+  useEffect(() => { alertForFreshRef.current = alertForFresh; }, [alertForFresh]);
+
   /** Add the full list saved on this phone behind what is already shown. */
   const showSavedFullList = useCallback((): boolean => {
     const saved = loadAllCache(listScope.hospitalId);
@@ -354,6 +377,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setPatients(enriched);
       reloadLabs(enriched);
       saveAllCache(data, listScope.hospitalId);
+      void alertForFresh(enriched);
       setHasMore(false); // there is nothing left to load
       setIsStale(false);
       setCacheTimestamp(null);
@@ -366,12 +390,14 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (!alreadyReady) setFullList({ scope, status: 'failed' });
       return false;
     }
-  }, [listScope, scope, setFullList, setPatients, reloadLabs]);
+  }, [listScope, scope, setFullList, setPatients, reloadLabs, alertForFresh]);
 
   // ─── Background Fetch — paginated (cache-first then network) ───
   // Runs once per scope: at start-up, after sign-in, and when the unit or
-  // hospital changes. The quick first page comes first; if the screen needs the
-  // full list, that follows as soon as the page is in (or has failed).
+  // hospital changes. The quick first page comes first. As soon as it is in (or
+  // has failed) the rest follows: the full list if the screen needs it,
+  // otherwise every other admitted patient. Rounds, PAC, Labs and the alerts
+  // must never miss somebody for being admitted longer ago than 50 others.
   useEffect(() => {
     firstPageScopeRef.current = '';
     setFullList(null);
@@ -383,6 +409,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return;
     }
     let left = false; // this scope is no longer the current one
+    let moreAdmitted = false;
 
     // If there's no cached data at all, show the skeleton while the first
     // authenticated fetch is in flight (e.g. fresh device after login).
@@ -398,6 +425,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (generation !== patientsFetchGenerationRef.current) return; // superseded
         const enriched = enrichPatientData(data);
         setPatients(prev => savedShown ? mergePatientLists(enriched, prev) : enriched);
+        moreAdmitted = more;
         setHasMore(more);
         setCurrentPage(0);
         saveActiveCache(data, effectiveHospitalId);       // update cache with fresh data
@@ -406,11 +434,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
           setCacheTimestamp(null);
         }
         lastListLoadRef.current = Date.now();
-
-        // Alerts only if already allowed. Permission is asked only from the
-        // notification panel's "Turn on" button, never on load.
-        // Only this hospital's patients can alert (see checkAndNotifyAlerts).
-        registerServiceWorker().then(() => checkAndNotifyAlerts(enriched, effectiveHospitalId));
+        void alertForFresh(enriched);
       })
       .catch(err => {
         console.error('[Patients] Failed to load from Supabase — serving cache:', err);
@@ -422,7 +446,20 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (left) return;
         setIsLoadingPatients(false);
         firstPageScopeRef.current = scope;
-        if (wantedFullScopeRef.current === scope && fullListRef.current?.scope !== scope) void fetchFullList();
+        if (wantedFullScopeRef.current === scope) {
+          if (fullListRef.current?.scope !== scope) void fetchFullList();
+        } else if (moreAdmitted) {
+          const loading = refreshListRef.current();
+          const request = patientsFetchGenerationRef.current;
+          void loading.then(loaded => {
+            // Superseded by a newer request: that one reports for itself.
+            if (loaded || left || request !== patientsFetchGenerationRef.current) return;
+            toast.warning(
+              `Only the newest ${PATIENT_PAGE_SIZE} patients could be loaded. Others are missing from this list. Check the connection and refresh.`,
+              'patients-incomplete',
+            );
+          });
+        }
       });
     return () => { left = true; };
     // `scope` names everything the functions used here depend on.
@@ -769,6 +806,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
             if (payload.eventType === 'INSERT') commit(prev => applyPatientInsert(prev, fresh), true);
             else commit(prev => applyPatientUpdate(prev, fresh, oldIpNo), true);
+            void alertForFreshRef.current(enrichPatientData([fresh]));
           },
         )
         .subscribe((status) => {
@@ -824,6 +862,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       // The list was reloaded or changed unit since: this page belongs to the old one.
       if (generation !== patientsFetchGenerationRef.current) return;
       const enriched = enrichPatientData(data);
+      void alertForFresh(enriched);
       setPatients(prev => {
         // Deduplicate in case a realtime event already added some rows
         const existingIds = new Set(prev.map(p => p.ipNo));
@@ -840,7 +879,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     } finally {
       setIsLoadingMore(false);
     }
-  }, [hasMore, isLoadingMore, currentPage, effectiveUnit, viewingHospitalId]);
+  }, [hasMore, isLoadingMore, currentPage, effectiveUnit, viewingHospitalId, alertForFresh]);
 
   // ─── Load All Patients (for the screens that need every patient) ───
   // Changes identity only with the scope, so UIContext asks again exactly when
@@ -871,6 +910,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setPatients(enriched);
       reloadLabs(enriched);
       saveActiveCache(data, listScope.hospitalId);
+      void alertForFresh(enriched);
       setHasMore(false); // every active patient is loaded now
       setIsStale(false);
       setCacheTimestamp(null);
@@ -879,7 +919,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     } catch {
       return false; // Offline or refused: keep showing what this phone has.
     }
-  }, [scope, listScope, fetchFullList, setPatients, reloadLabs]);
+  }, [scope, listScope, fetchFullList, setPatients, reloadLabs, alertForFresh]);
   useEffect(() => { refreshListRef.current = refreshPatientList; }, [refreshPatientList]);
 
   // ─── Patient CRUD ───
