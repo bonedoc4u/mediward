@@ -26,7 +26,8 @@ vi.doMock('../contexts/AppContext', () => ({
     loadPatientLabs: vi.fn(), updatePatient: vi.fn(), addSurgery: vi.fn(), deletePatient: vi.fn(), user,
   }),
   useConfig: () => config,
-  usePatients: () => ({ forceReconnect: vi.fn() }),
+  usePatients: () => ({ forceReconnect: vi.fn(), patients: state.patients }),
+  useAuth: () => ({ user }),
 }));
 vi.doMock('../contexts/ConfigContext', () => ({ useConfig: () => config }));
 vi.doMock('../contexts/AuthContext', () => ({ useAuth: () => ({ user }) }));

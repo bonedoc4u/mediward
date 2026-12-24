@@ -5,7 +5,7 @@ const app = vi.hoisted(() => ({
   patients: [], navParams: {}, navigateTo: vi.fn(), updatePatient: vi.fn(),
   fullListStatus: 'loading', loadAllPatients: vi.fn(),
 }));
-vi.mock('../../contexts/AppContext', () => ({ useApp: () => app, useConfig: () => ({}) }));
+vi.mock('../../contexts/AppContext', () => ({ useApp: () => app, useConfig: () => ({}), usePatients: () => ({ patients: [] }), useAuth: () => ({ user: null }) }));
 
 import DischargeSummaryView from '../../components/DischargeSummary';
 

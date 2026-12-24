@@ -3,6 +3,8 @@ import { Capacitor } from '@capacitor/core';
 import { KeyboardAwareView } from './ui/KeyboardAwareView';
 import { Patient, Gender, PacStatus, PatientStatus, Ward, AdmissionSource } from '../types';
 import { useConfig, useAuth, usePatients } from '../contexts/AppContext';
+import { holdsBed, isSameBed, parseBed } from '../src/features/beds/bed';
+import { useBedCheck } from '../src/features/beds/useBedCheck';
 import { X, Save, UserPlus, Pencil, Loader2, ScanLine, Settings2, AlertTriangle } from 'lucide-react';
 import BottomSheetPicker from './ui/BottomSheetPicker';
 import { supabase } from '../lib/supabase';
@@ -122,6 +124,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
   const { wards, unitOptions } = useConfig();
   const { user } = useAuth();
   const { renamePatientIpNo } = usePatients();
+  const { check: checkBed, checking: checkingBed, bedQuestion } = useBedCheck(isOpen);
   const { comorbidityMap, saveComorbidityMap } = useComorbidityPresets();
 
   // ─── "Fix IP number" — edit mode only; the field itself stays locked ───
@@ -295,6 +298,19 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
       return validateName(formData.name) ?? validateDiagnosis(formData.diagnosis);
     }
     return null;
+  };
+
+  /** Runs `next` once the bed is free or the user chose it anyway; otherwise goes back to the bed. */
+  const withBed = (next: () => void) => {
+    const place = { ipNo: formData.ipNo, ward: formData.ward, bed: formData.bed };
+    const alreadyInIt = !!initialData && holdsBed(initialData) && isSameBed(initialData, place);
+    if (alreadyInIt || !holdsBed(formData) || !parseBed(place.bed)) { next(); return; }
+    void checkBed(place).then(ok => {
+      if (ok) next();
+      if (ok !== false) return;
+      setStep(1); // where the bed is
+      setStepError('Choose another bed.');
+    });
   };
 
   const [selectedComorbidities, setSelectedComorbidities] = useState<string[]>(() => {
@@ -627,10 +643,14 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
     // Only the last step saves. Steps 1–2 must never reach consent or save,
     // however the submit was triggered — step 3 holds drug allergies.
     if (step < 3) return;
-    if (isSubmitting) return;
+    if (isSubmitting || checkingBed) return;
     const allergyError = allergyDraftError(allergy);
     if (allergyError) { setStepError(allergyError); return; }
     setStepError(null);
+    withBed(save);
+  };
+
+  const save = () => {
     if (!initialData) {
       // Consent already given for this patient (the first try was refused, e.g.
       // the IP number was used): do not ask again.
@@ -835,8 +855,8 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
         <KeyboardAwareView>
         {/* Nothing can be changed while the patient is being sent: a change made
             then would not be in what is saved. */}
-        <p role="status" className="sr-only">{isSubmitting ? 'Saving…' : ''}</p>
-        <form onSubmit={handleSubmit} inert={isSubmitting} autoComplete="off" className="p-4 sm:p-6 space-y-4 sm:space-y-5">
+        <p role="status" className="sr-only">{checkingBed ? 'Checking bed…' : isSubmitting ? 'Saving…' : ''}</p>
+        <form onSubmit={handleSubmit} inert={isSubmitting || checkingBed} autoComplete="off" className="p-4 sm:p-6 space-y-4 sm:space-y-5">
 
           {/* ── OCR success banner (dismissable) ── */}
           {showOcrBanner && (
@@ -1283,20 +1303,21 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
                     if (err) { setStepError(err); return; }
                     setStepError(null);
                     commitComorbidity(); // shown as a tag, not left out of sight
-                    setStep(step + 1);
+                    if (step === 1) withBed(() => setStep(2));
+                    else setStep(step + 1);
                   }}
                   className="flex-1 min-h-[44px] bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 rounded transition-colors"
                 >
-                  Next →
+                  {checkingBed ? 'Checking bed…' : 'Next →'}
                 </button>
               ) : (
                 <button
                   key="submit"
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || checkingBed}
                   className="flex-1 min-h-[44px] bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-bold py-2.5 rounded flex items-center justify-center gap-2"
                 >
-                  {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                  {isSubmitting || checkingBed ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                   {initialData ? 'Update Patient' : isSubmitting ? 'Saving…' : 'Admit Patient'}
                 </button>
               )}
@@ -1309,6 +1330,8 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
         </KeyboardAwareView>
       </div>
     </div>
+
+    {bedQuestion}
 
     {/* DPDP consent gate */}
     {showConsent && (

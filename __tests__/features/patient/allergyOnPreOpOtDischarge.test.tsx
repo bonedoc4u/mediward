@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock('../../../contexts/AppContext', () => {
   const config = { hospitalName: 'Test Hospital', department: 'Ortho', medications: [], preOpChecklistTemplate: ['Consent', 'Inj. Cefuroxime'] };
-  return { useApp: () => h.app, useConfig: () => config };
+  return { useApp: () => h.app, useConfig: () => config, usePatients: () => ({ patients: [] }), useAuth: () => ({ user: null }) };
 });
 vi.mock('../../../contexts/ConfigContext', () => ({ useConfig: () => ({ preOpChecklistTemplate: ['Consent', 'Inj. Cefuroxime'] }) }));
 vi.mock('../../../src/features/permissions/WriteArea', () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));

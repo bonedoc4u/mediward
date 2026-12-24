@@ -32,6 +32,7 @@ import FractureClassificationSection from './patient/FractureClassificationSecti
 import RadiologyPanel from './patient/RadiologyPanel';
 import StickyPatientHeader from './patient/StickyPatientHeader';
 import MoveBedSheet from './patient/MoveBedSheet';
+import { useReturnToBed } from '../src/features/beds/useReturnToBed';
 import ReferralLetter from './ReferralLetter';
 import { logAuditEvent } from '../services/auditLog';
 import WriteArea from '../src/features/permissions/WriteArea';
@@ -110,6 +111,11 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
     return () => obs.disconnect();
   }, [effectiveId]);
 
+  const { returnToBed, checkingBed, returnSheet } = useReturnToBed((p, startedFrom) => {
+    updatePatient({ ...p, patientStatus: PatientStatus.Review }, { startedFrom });
+    dismiss();
+  });
+
   const canDischarge = can(user, 'patient:discharge');
   const canDelete    = can(user, 'patient:delete');
   const canEdit      = can(user, 'patient:edit');
@@ -181,11 +187,6 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
   const handleWentHome = () => {
     updatePatient({ ...patient, patientStatus: PatientStatus.WentHome });
     setShowWentHomeConfirm(false);
-    dismiss();
-  };
-
-  const handleReturnToWard = () => {
-    updatePatient({ ...patient, patientStatus: PatientStatus.Review });
     dismiss();
   };
 
@@ -576,8 +577,8 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
             <FileText className="w-4 h-4 text-accent-fg" /> Discharge Summary
           </button>
         ) : patient.patientStatus === PatientStatus.WentHome ? (
-          <button onClick={handleReturnToWard} className="flex items-center gap-2 px-3 py-2.5 min-h-[44px] shrink-0 bg-accent-soft rounded-xl shadow-sm border border-accent hover:bg-accent-soft transition-colors text-xs font-bold text-accent-fg whitespace-nowrap">
-            <ArrowLeft className="w-4 h-4 text-accent-fg" /> Return to Ward
+          <button onClick={() => returnToBed(patient)} disabled={checkingBed} className="disabled:opacity-60 flex items-center gap-2 px-3 py-2.5 min-h-[44px] shrink-0 bg-accent-soft rounded-xl shadow-sm border border-accent hover:bg-accent-soft transition-colors text-xs font-bold text-accent-fg whitespace-nowrap">
+            <ArrowLeft className="w-4 h-4 text-accent-fg" /> {checkingBed ? 'Checking bed…' : 'Return to Ward'}
           </button>
         ) : canDischarge ? (
           <>
@@ -768,6 +769,8 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
           onClose={() => setShowReferral(false)}
         />
       )}
+
+      {returnSheet}
 
       {/* Move bed bottom sheet */}
       {showMoveBed && (
