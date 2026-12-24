@@ -17,12 +17,14 @@ import AllergyField from '../src/features/patient/AllergyField';
 import {
   UNANSWERED, allergyDraftError, allergyFields, draftFrom, restoreAllergyDraft, type AllergyDraft,
 } from '../src/features/patient/allergyAnswer';
+import type { AdmitResult } from '../src/features/admission/admission';
 import { withTyped } from '../src/features/patient/withTyped';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (patient: Patient) => void;
+  /** For a new patient this may answer later; the form stays open until it does. */
+  onSave: (patient: Patient) => void | Promise<AdmitResult>;
   initialData?: Patient | null;
   /** Pre-select OPD or Casualty when opening for a new patient from the Admission List view. */
   defaultAdmissionSource?: AdmissionSource;
@@ -276,6 +278,8 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
   const [stepError, setStepError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showConsent, setShowConsent] = useState(false);
+  /** Consent given while this form is open, and for whom. */
+  const consentRef = useRef<{ name: string; at: string } | null>(null);
   const [showComorbidityPicker, setShowComorbidityPicker] = useState(false);
   const [showPresetEditor, setShowPresetEditor] = useState(false);
   const [presetEditorPrefill, setPresetEditorPrefill] = useState('');
@@ -509,6 +513,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
     setIsSubmitting(false);
     setStepError(null);
     setShowConsent(false);
+    consentRef.current = null;
     setShowComorbidityPicker(false);
     setScanError(null);
     setScanLoading(false);
@@ -626,14 +631,17 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
     const allergyError = allergyDraftError(allergy);
     if (allergyError) { setStepError(allergyError); return; }
     setStepError(null);
-    if (!initialData && !showConsent) {
-      setShowConsent(true);
+    if (!initialData) {
+      // Consent already given for this patient (the first try was refused, e.g.
+      // the IP number was used): do not ask again.
+      if (consentRef.current?.name === formData.name) void admit(consentRef.current.at);
+      else setShowConsent(true);
       return;
     }
     setIsSubmitting(true);
     const newDos = formData.dos || undefined;
     const patientData: Patient = {
-      ...((initialData || {}) as any),
+      ...initialData,
       bed: formData.bed,
       ward: formData.ward,
       unit: (!isAdmin && user?.unit) ? user.unit : (formData.unit || undefined),
@@ -656,34 +664,31 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
       plannedDos: reconcilePlannedDos(initialData?.plannedDos, newDos),
       pacStatus: formData.pacStatus as PacStatus,
       patientStatus: formData.patientStatus,
-      dailyRounds: initialData?.dailyRounds || [],
-      investigations: initialData?.investigations || [],
-      labResults: initialData?.labResults || [],
-      todos: initialData?.todos || [],
-      ...(!initialData ? {
-        consentGivenAt: new Date().toISOString(),
-        consentVersion: CONSENT_VERSION,
-      } : {}),
+      dailyRounds: initialData.dailyRounds || [],
+      investigations: initialData.investigations || [],
+      labResults: initialData.labResults || [],
+      todos: initialData.todos || [],
     };
-    sessionStorage.removeItem(STEP_KEY);
     // A PAC status changed here follows the same rule as on the PAC screen,
     // so the database keeps it (see withPacStatus).
     // Left alone, it is saved exactly as it was: someone without PAC rights
     // editing a phone number must not send a PAC change.
-    if (initialData) {
-      const pacChanged = patientData.pacStatus !== pacStage(initialData);
-      onSave(pacChanged ? withPacStatus(patientData, patientData.pacStatus) : { ...patientData, pacStatus: initialData.pacStatus });
-    } else {
-      onSave(patientData);
-    }
+    const pacChanged = patientData.pacStatus !== pacStage(initialData);
+    onSave(pacChanged ? withPacStatus(patientData, patientData.pacStatus) : { ...patientData, pacStatus: initialData.pacStatus });
     onClose();
   };
 
   const handleConsentAccepted = () => {
     setShowConsent(false);
+    consentRef.current = { name: formData.name, at: new Date().toISOString() };
+    void admit(consentRef.current.at);
+  };
+
+  /** Sends the new patient. The form closes only once the patient is safe. */
+  const admit = async (consentGivenAt: string) => {
+    setStepError(null);
     setIsSubmitting(true);
     const patientData: Patient = {
-      ...({} as any),
       bed: formData.bed,
       ward: formData.ward,
       unit: (!isAdmin && user?.unit) ? user.unit : (formData.unit || undefined),
@@ -706,11 +711,17 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
       investigations: [],
       labResults: [],
       todos: [],
-      consentGivenAt: new Date().toISOString(),
+      consentGivenAt,
       consentVersion: CONSENT_VERSION,
     };
+    const result = await onSave(patientData);
+    if (result?.status === 'taken' || result?.status === 'refused') {
+      setIsSubmitting(false);
+      setStepError(result.message);
+      if (result.status === 'taken') setStep(1); // where the IP number is
+      return;
+    }
     sessionStorage.removeItem(STEP_KEY);
-    onSave(patientData);
     onClose();
   };
 
@@ -754,7 +765,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
                 type="button"
                 title="Scan admission slip"
                 onClick={triggerScan}
-                disabled={scanLoading}
+                disabled={scanLoading || isSubmitting}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
               >
                 {scanLoading
@@ -762,7 +773,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
                   : <ScanLine className="w-3.5 h-3.5" />}
                 {scanLoading ? 'Scanning…' : 'Scan Slip'}
               </button>
-              <button onClick={onClose} className="text-slate-400 hover:text-slate-600" aria-label="Close modal">
+              <button onClick={onClose} disabled={isSubmitting} className="text-slate-400 hover:text-slate-600 disabled:opacity-40" aria-label="Close modal">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -822,7 +833,10 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
         )}
 
         <KeyboardAwareView>
-        <form onSubmit={handleSubmit} autoComplete="off" className="p-4 sm:p-6 space-y-4 sm:space-y-5">
+        {/* Nothing can be changed while the patient is being sent: a change made
+            then would not be in what is saved. */}
+        <p role="status" className="sr-only">{isSubmitting ? 'Saving…' : ''}</p>
+        <form onSubmit={handleSubmit} inert={isSubmitting} autoComplete="off" className="p-4 sm:p-6 space-y-4 sm:space-y-5">
 
           {/* ── OCR success banner (dismissable) ── */}
           {showOcrBanner && (
@@ -1283,7 +1297,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
                   className="flex-1 min-h-[44px] bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-bold py-2.5 rounded flex items-center justify-center gap-2"
                 >
                   {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                  {initialData ? 'Update Patient' : 'Admit Patient'}
+                  {initialData ? 'Update Patient' : isSubmitting ? 'Saving…' : 'Admit Patient'}
                 </button>
               )}
             </div>
