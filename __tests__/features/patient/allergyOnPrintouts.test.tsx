@@ -5,6 +5,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { Gender, PacStatus, Patient, PatientStatus } from '../../../types';
 
 const h = vi.hoisted(() => ({ printed: [] as { s: string; y: number; page: number }[], page: 1, table: vi.fn() }));
+vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u-1', role: 'resident', hospitalId: 'h-1' } }) }));
 vi.mock('../../../contexts/AppContext', () => ({
   useConfig: () => ({ wards: [{ name: 'Ward 1', active: true, sortOrder: 1 }], icuWardNames: new Set<string>() }),
 }));

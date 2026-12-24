@@ -174,6 +174,8 @@ export function useRoundNote(
       } else if (result.status === 'queued') {
         setState(ip, 'queued');
         if (queuedNoteState(getQueue(), getDeadLetterQueue(), ip, today) === 'queued') watchedRef.current.add(ip);
+      } else if (result.status === 'refused') {
+        setState(ip, 'dirty');            // this user may not write here; the draft stays on the phone
       } else {
         // Refused: a colleague's note is on the server. Ours stays on the
         // phone; whatever is saved next is saved against THEIR version.

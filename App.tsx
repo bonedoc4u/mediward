@@ -908,7 +908,10 @@ const App: React.FC = () => {
             <div className="mb-6 bg-purple-50 border border-purple-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-purple-700 text-sm font-medium">
                 <Shield className="w-4 h-4 shrink-0" />
-                Viewing workspace: <span className="font-bold">{viewingHospitalName}</span>
+                <span>
+                  Viewing workspace: <span className="font-bold">{viewingHospitalName}</span>
+                  {user.viewOnly && <span className="block text-xs">View only. Patients and OT lists can't be changed from here.</span>}
+                </span>
               </div>
               <button
                 onClick={() => { setViewingHospital(null); setSuperAdminMode(true); }}

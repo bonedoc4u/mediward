@@ -10,6 +10,8 @@ import { CheckSquare, Plus, Trash2, Calendar, Share2, FileDown, ChevronLeft, Che
 import { jsPDF } from 'jspdf';
 import { localYmd, todayYmd } from '../utils/dates';
 import { carryOverLabel } from '../utils/todoCarryOver';
+import { useCan } from '../src/features/permissions/useCan';
+import ViewOnlyNote from '../src/features/permissions/ViewOnlyNote';
 import AllergyStatus from '../src/features/patient/AllergyStatus';
 import { allergyPrintText } from '../src/features/patient/allergyPrint';
 
@@ -21,11 +23,13 @@ interface Props {
 
 // ─── Patient overview card ────────────────────────────────────────────────────
 const PatientRoundCard = memo(({
-  patient, isToday, selectedDate, todoInput,
+  patient, isToday, canWrite, selectedDate, todoInput,
   onTodoInputChange, onToggleTodo, onDeleteTodo, onAddTodo, onGeneratePdf,
 }: {
   patient: Patient;
   isToday: boolean;
+  /** May this user change the orders? */
+  canWrite: boolean;
   selectedDate: string;
   todoInput: string;
   onTodoInputChange: (v: string) => void;
@@ -169,8 +173,8 @@ const PatientRoundCard = memo(({
                   <input
                     type="checkbox"
                     checked={todo.isDone}
-                    onChange={() => isToday && onToggleTodo(todo.id)}
-                    disabled={!isToday}
+                    onChange={() => isToday && canWrite && onToggleTodo(todo.id)}
+                    disabled={!isToday || !canWrite}
                     className="w-3.5 h-3.5 text-accent rounded cursor-pointer disabled:opacity-50"
                   />
                   <span className={`text-sm ${todo.isDone ? 'text-ink-muted line-through' : 'text-ink'}`}>
@@ -186,7 +190,7 @@ const PatientRoundCard = memo(({
                     </span>
                   )}
                 </div>
-                {isToday && (
+                {isToday && canWrite && (
                   <button
                     onClick={() => onDeleteTodo(todo.id)}
                     className="text-ink-muted hover:text-vital-critical opacity-0 group-hover:opacity-100 transition-opacity p-0.5"
@@ -201,7 +205,7 @@ const PatientRoundCard = memo(({
             )}
           </div>
 
-          {isToday && (
+          {isToday && canWrite && (
             <div className="flex gap-2 mt-auto">
               <input
                 type="text"
@@ -234,6 +238,8 @@ const DailyRounds: React.FC<Props> = ({ patients, onUpdatePatient, onSaveRound }
     () => configWards.filter(w => w.active).sort((a, b) => a.sortOrder - b.sortOrder),
     [configWards],
   );
+
+  const canWrite = useCan('rounds:write');
 
   const todayStr = todayYmd();
   const [selectedDate, setSelectedDate] = useState(todayStr);
@@ -423,6 +429,8 @@ const DailyRounds: React.FC<Props> = ({ patients, onUpdatePatient, onSaveRound }
         </button>
       </div>
 
+      {!canWrite && <ViewOnlyNote />}
+
       {/* Ward sections */}
       {wardsToDisplay.map(ward => (
         <div key={ward} className="space-y-3">
@@ -447,6 +455,7 @@ const DailyRounds: React.FC<Props> = ({ patients, onUpdatePatient, onSaveRound }
               key={patient.ipNo}
               patient={patient}
               isToday={isToday}
+              canWrite={canWrite}
               selectedDate={selectedDate}
               todoInput={todoInputs[patient.ipNo] ?? ''}
               onTodoInputChange={v => setTodoInputs(p => ({ ...p, [patient.ipNo]: v }))}

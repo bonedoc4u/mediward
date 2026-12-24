@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { Patient, PatientStatus, PacStatus, Gender } from '../../../types';
 
+vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u-1', role: 'resident', hospitalId: 'h-1' } }) }));
 vi.mock('../../../contexts/AppContext', () => ({
   useConfig: () => ({ wards: [{ name: 'Male Ward', active: true, sortOrder: 1 }], icuWardNames: new Set<string>() }),
 }));
