@@ -11,6 +11,7 @@ import BottomSheetPicker from '../ui/BottomSheetPicker';
 import { Patient } from '../../types';
 import { OTPatient, OTType, getTableOptionsForType } from '../../utils/otListTypes';
 import OTRowAllergy from './OTRowAllergy';
+import SideCell from '../../src/features/otlist/SideCell';
 
 /** Exported for tests. */
 export const SortableRow = ({ id, children, className }: { id: string, children: React.ReactNode, className?: string }) => {
@@ -68,7 +69,7 @@ function CategoryDropZone({ category, isEmpty, isHighlighted, children }: { cate
       }`}
     >
       <tr className="bg-surface-sunken">
-        <td colSpan={13} className="p-2 px-4 font-bold text-ink text-sm">
+        <td colSpan={14} className="p-2 px-4 font-bold text-ink text-sm">
           {category}
         </td>
       </tr>
@@ -76,7 +77,7 @@ function CategoryDropZone({ category, isEmpty, isHighlighted, children }: { cate
         <tr>
           {/* Empty-state hint text: structural chrome per the mapping table's own guidance
               for this panel/state, not a disabled/placeholder input — ink-muted, not ink-faint. */}
-          <td colSpan={13} className="p-4 text-center text-ink-muted text-xs italic">
+          <td colSpan={14} className="p-4 text-center text-ink-muted text-xs italic">
             Drag items here
           </td>
         </tr>
@@ -100,7 +101,7 @@ const OTListTable: React.FC<OTListTableProps> = ({ patients, activeTab, groupedI
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-left border-collapse min-w-[1200px]">
+      <table className="w-full text-left border-collapse min-w-[1360px]">
         <thead>
           <tr className="bg-surface-sunken border-b border-line text-xs uppercase text-ink-muted font-semibold">
             <th className="p-4 w-12"></th>
@@ -112,6 +113,7 @@ const OTListTable: React.FC<OTListTableProps> = ({ patients, activeTab, groupedI
             <th className="p-4 w-20">Age/Sex</th>
             <th className="p-4 w-20">Ward</th>
             <th className="p-4 w-48">Diagnosis</th>
+            <th className="p-4 w-40">Side</th>
             <th className="p-4 w-48">Operation</th>
             <th className="p-4 w-24">C-Arm</th>
             <th className="p-4 w-48">Implants</th>
@@ -210,6 +212,9 @@ const OTListTable: React.FC<OTListTableProps> = ({ patients, activeTab, groupedI
                                   rows={2}
                                   placeholder="Diagnosis"
                               />
+                          </td>
+                          <td className="p-2 align-top">
+                              <SideCell row={patient} patients={patients} onChoose={side => onUpdateEntry(patient.id, 'side', side)} />
                           </td>
                           <td className="p-4">
                               <textarea

@@ -6,6 +6,7 @@ import { allergyText } from '../src/features/patient/allergyAnswer';
 import { allergyPrintText } from '../src/features/patient/allergyPrint';
 import { OTPatient, OTType } from './otListTypes';
 import { otRowAllergy } from './otListAllergy';
+import { printedSide } from '../src/features/otlist/side';
 
 export interface OTListExportMeta {
   hospitalName: string;
@@ -36,7 +37,7 @@ export function exportOTListToExcel(otList: OTPatient[], patients: readonly Pati
       return (a.category || '').localeCompare(b.category || '');
   });
 
-  const colHeaders = ["SL NO", "IP NO", "UNIT", "NAME", "AGE", "WARD", "DIAGNOSIS", "OPERATION", "C ARM", "IMPLANTS"];
+  const colHeaders = ["SL NO", "IP NO", "UNIT", "NAME", "AGE", "WARD", "DIAGNOSIS", "SIDE", "OPERATION", "C ARM", "IMPLANTS"];
 
   let currentRowIndex = 4;
   const headerRows = [0, 1, 2, 3];
@@ -58,7 +59,7 @@ export function exportOTListToExcel(otList: OTPatient[], patients: readonly Pati
           '', displaySequence++, patient.ipNo, patient.unit,
           `${patient.name}\n${otRowAllergy(patient, patients, allergyText)}`,
           `${patient.age}/${patient.gender}`, wardNum, patient.diagnosis,
-          patient.procedure, patient.cArm, patient.implants
+          printedSide(patient), patient.procedure, patient.cArm, patient.implants
       ]);
       dataRows.push(currentRowIndex);
       currentRowIndex++;
@@ -111,12 +112,12 @@ export function exportOTListToExcel(otList: OTPatient[], patients: readonly Pati
 
   if (!ws['!merges']) ws['!merges'] = [];
   headerRows.forEach(r => {
-      ws['!merges']?.push({ s: { r: r, c: 0 }, e: { r: r, c: 10 } });
+      ws['!merges']?.push({ s: { r: r, c: 0 }, e: { r: r, c: 11 } });
   });
 
   ws['!cols'] = [
       { wch: 15 }, { wch: 8 }, { wch: 12 }, { wch: 8 }, { wch: 25 },
-      { wch: 10 }, { wch: 8 }, { wch: 30 }, { wch: 30 }, { wch: 10 }, { wch: 20 }
+      { wch: 10 }, { wch: 8 }, { wch: 30 }, { wch: 14 }, { wch: 30 }, { wch: 10 }, { wch: 20 }
   ];
 
   XLSX.utils.book_append_sheet(wb, ws, `${activeTab} OT List`);
@@ -154,7 +155,7 @@ export function exportOTListToPDF(otList: OTPatient[], patients: readonly Patien
       return (a.category || '').localeCompare(b.category || '');
   });
 
-  const headers = ["SL NO", "IP NO", "UNIT", "NAME", "AGE", "WARD", "DIAGNOSIS", "OPERATION", "C ARM", "IMPLANTS"];
+  const headers = ["SL NO", "IP NO", "UNIT", "NAME", "AGE", "WARD", "DIAGNOSIS", "SIDE", "OPERATION", "C ARM", "IMPLANTS"];
 
   sortedList.forEach(patient => {
       if (patient.category && patient.category !== lastCategory) {
@@ -172,7 +173,7 @@ export function exportOTListToPDF(otList: OTPatient[], patients: readonly Patien
           '', displaySequence++, patient.ipNo, patient.unit,
           `${patient.name}\n${otRowAllergy(patient, patients, allergyPrintText)}`,
           `${patient.age}/${patient.gender}`, wardNum, patient.diagnosis,
-          patient.procedure, patient.cArm, patient.implants
+          printedSide(patient), patient.procedure, patient.cArm, patient.implants
       ]);
   });
 
@@ -201,7 +202,7 @@ export function exportOTListToPDF(otList: OTPatient[], patients: readonly Patien
     columnStyles: {
         0: { cellWidth: 15 }, 1: { cellWidth: 10 }, 2: { cellWidth: 15 }, 3: { cellWidth: 12 },
         4: { cellWidth: 35 }, 5: { cellWidth: 15 }, 6: { cellWidth: 12 }, 7: { cellWidth: 45 },
-        8: { cellWidth: 45 }, 9: { cellWidth: 15 }, 10: { cellWidth: 'auto' }
+        8: { cellWidth: 22 }, 9: { cellWidth: 45 }, 10: { cellWidth: 15 }, 11: { cellWidth: 'auto' }
     },
     margin: { top: 35, left: 10, right: 10 }
   });
