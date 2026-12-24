@@ -69,6 +69,10 @@ VALUES
    'Colles fracture (fake)', to_char(current_date, 'YYYY-MM-DD'), 'PAC Pending', 'Fit')
 ON CONFLICT DO NOTHING;
 
+-- A left fracture, for the side of operation on the OT list.
+UPDATE public.patients SET fractures = '[{"id": "e2e-f1", "region": "intertrochanteric", "side": "left", "classifications": []}]'
+WHERE ip_no = 'TEST-E2E-003' AND hospital_id = 'e2e00000-0000-4000-8000-0000000000a1';
+
 COMMIT;
 
 -- Fail loudly if the profile did not land (e.g. the login was missing).

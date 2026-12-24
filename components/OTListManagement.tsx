@@ -17,6 +17,7 @@ import { Plus, Calendar, Download, X, RefreshCw, FileSpreadsheet, GripVertical, 
 import OTListTable from './otlist/OTListTable';
 import PendingSurgeryPanel from './otlist/PendingSurgeryPanel';
 import PendingFab from './otlist/PendingFab';
+import { useSideCheck } from '../src/features/otlist/useSideCheck';
 import {
   DndContext,
   closestCenter,
@@ -674,13 +675,16 @@ const OTListManagement: React.FC<OTListManagementProps> = ({ patients }) => {
     void persistNewEntry(newEntry);
   };
 
-  const handleExportExcel = () => {
-    exportOTListToExcel(otList, patients, activeTab, { hospitalName, department, selectedDate, surgeon, surgeonUnit, otTime });
-  };
+  // Every printed list goes through the side-of-operation check.
+  const { beforePrint, sideQuestion } = useSideCheck(otList.filter(p => p.otType === activeTab), patients);
 
-  const handleExportPDF = () => {
+  const handleExportExcel = () => beforePrint(() => {
+    exportOTListToExcel(otList, patients, activeTab, { hospitalName, department, selectedDate, surgeon, surgeonUnit, otTime });
+  });
+
+  const handleExportPDF = () => beforePrint(() => {
     exportOTListToPDF(otList, patients, activeTab, { hospitalName, department, selectedDate, surgeon, surgeonUnit, otTime });
-  };
+  });
 
   const handleUpdateEntry = (id: string, field: keyof OTPatient, value: string) => {
     const target = otList.find(p => p.id === id);
@@ -690,11 +694,14 @@ const OTListManagement: React.FC<OTListManagementProps> = ({ patients }) => {
       ? Math.max(0, ...otList.filter(p => p.category === value && p.id !== id).map(p => p.sequence)) + 1
       : undefined;
 
+    // Another IP number is another patient: the side chosen for the last one must not stay.
+    const alsoClear = field === 'ipNo' && value.trim() !== target.ipNo.trim() ? { side: '' } : {};
+
     setOtList(prev => {
         if (field === 'category') {
              return prev.map(p => p.id === id ? { ...p, [field]: value, sequence: newSequence! } : p);
         }
-        return prev.map(p => p.id === id ? { ...p, [field]: value } : p);
+        return prev.map(p => p.id === id ? { ...p, [field]: value, ...alsoClear } : p);
     });
 
     // Whether this entry already has a version is deliberately NOT checked
@@ -708,7 +715,7 @@ const OTListManagement: React.FC<OTListManagementProps> = ({ patients }) => {
     type EditableOTPatientFields = Partial<Omit<OTPatient, 'id' | 'otListId' | 'version' | 'otType'>>;
     const changes: EditableOTPatientFields = field === 'category'
       ? { category: value, sequence: newSequence! } as EditableOTPatientFields
-      : { [field]: value } as EditableOTPatientFields;
+      : { [field]: value, ...alsoClear } as EditableOTPatientFields;
 
     const persistEntry = (entryId: string, entryChanges: EditableOTPatientFields) => {
       const current = otListRef.current.find(p => p.id === entryId);
@@ -992,6 +999,8 @@ const OTListManagement: React.FC<OTListManagementProps> = ({ patients }) => {
       {canWrite && (
         <PendingFab count={pendingPatients.length} onClick={() => setMobileOpen(true)} />
       )}
+
+      {sideQuestion}
 
       {mobileOpen && (
         <div
