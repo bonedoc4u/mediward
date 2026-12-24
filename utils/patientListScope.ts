@@ -8,7 +8,7 @@ export interface PatientListScope {
   userId: string | undefined;
   /** Hospital whose saved copies are used on this phone. */
   hospitalId: string;
-  /** Set only when a superadmin is viewing a chosen hospital. */
+  /** Set only for a superadmin: the hospital they opened, else their own. */
   viewingHospitalId: string | undefined;
   /** undefined = every unit. */
   unit: string | undefined;

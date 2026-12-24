@@ -286,4 +286,9 @@ describe('superadmin with another hospital open', () => {
     expect(mocks.saveRoundChecked).toHaveBeenCalledTimes(1);
     expect(mocks.toast.error).not.toHaveBeenCalled();
   });
+
+  it('loads one hospital into the list, never all that a superadmin may read', async () => {
+    await renderAs('superadmin');
+    expect(mocks.fetchActivePatientsPage.mock.calls[0][3]).toBe('h-1');
+  });
 });

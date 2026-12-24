@@ -245,7 +245,14 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [hasMore, setHasMore] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
 
-  const { viewingHospitalId, selectedUnit } = useAuth();
+  const { viewingHospitalId: openedHospitalId, selectedUnit } = useAuth();
+
+  // The access rules let a superadmin read every hospital, so for them the
+  // list must always name one: the opened hospital, else their own. Without
+  // it other hospitals' patients sat in their own ward list, open to edits
+  // that would be stamped with the wrong hospital (audit F1). Everyone else
+  // can only ever read their own hospital, and needs no filter.
+  const viewingHospitalId = openedHospitalId ?? (user?.role === 'superadmin' ? user.hospitalId : null);
 
   // Effective hospitalId for cache scoping: superadmin viewing another hospital uses their target.
   const effectiveHospitalId = viewingHospitalId ?? user?.hospitalId ?? '';
