@@ -25,7 +25,10 @@ async function person(browser: Browser): Promise<Person> {
   });
   await signIn(page);
   const stored = async () => {
-    const answer = await ctx.request.get(`/rest/v1/patients?ip_no=eq.${PATIENT.ipNo}&select=mobile,comorbidities,todos`, { headers });
+    const url = `/rest/v1/patients?ip_no=eq.${PATIENT.ipNo}&select=mobile,comorbidities,todos`;
+    // Playwright's own request can hang on a reused connection; the app is not involved.
+    const read = () => ctx.request.get(url, { headers, timeout: 3_000 });
+    const answer = await read().catch(read);
     return (await answer.json())[0] as Record<string, unknown>;
   };
   return { ctx, page, stored };
@@ -48,6 +51,9 @@ async function openPatient(page: Page) {
 const orderBox = (page: Page) => page.getByPlaceholder('New order / task…');
 const orders = async (p: Person) => (((await p.stored()).todos ?? []) as { task: string }[]).map(t => t.task);
 
+// Long enough for a second try of `stored`.
+const SOON = { timeout: 15_000 };
+
 test('orders: one phone was offline → both orders are kept', async ({ browser }) => {
   const [a, b] = [await person(browser), await person(browser)];
   await openInRoundMode(a.page); await openInRoundMode(b.page);
@@ -55,7 +61,7 @@ test('orders: one phone was offline → both orders are kept', async ({ browser 
 
   await a.ctx.setOffline(true);
   await orderBox(b.page).fill(`Withhold anticoagulant ${id}`); await orderBox(b.page).press('Enter');
-  await expect.poll(() => orders(b)).toContain(`Withhold anticoagulant ${id}`);
+  await expect.poll(() => orders(b), SOON).toContain(`Withhold anticoagulant ${id}`);
   await orderBox(a.page).fill(`Repeat Hb ${id}`); await orderBox(a.page).press('Enter');
   await expect(a.page.getByText(`Repeat Hb ${id}`).filter({ visible: true }).first()).toBeVisible();
   await a.ctx.setOffline(false);
@@ -91,7 +97,7 @@ test('an offline change of the mobile number → a colleague\'s other changes st
   await sheetB.getByPlaceholder('Add custom comorbidity…').fill(comorbidity);
   await sheetB.getByRole('radio', { name: 'No known allergies' }).check();
   await sheetB.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect.poll(async () => (await b.stored()).comorbidities).toContain(comorbidity);
+  await expect.poll(async () => (await b.stored()).comorbidities, SOON).toContain(comorbidity);
 
   await sheetA.getByLabel('Edit Demographics & admission').click();
   await sheetA.getByPlaceholder('Mobile (optional)').fill(mobile);
