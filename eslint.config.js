@@ -41,6 +41,15 @@ export default tseslint.config(
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none' },
       ],
+      // UTC is 5½ hours behind India, so a day or time cut out of it is wrong
+      // (audit DATA-208: it was suggested as the time of death).
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.property.name=/^(slice|split|substring|substr)$/][callee.object.callee.property.name='toISOString']",
+          message: 'toISOString() is UTC, not local time. Use todayYmd, localYmd or nowLocalMinute from utils/dates.ts.',
+        },
+      ],
       // Empty catch blocks are used deliberately for offline-tolerant paths.
       'no-empty': ['error', { allowEmptyCatch: true }],
       // `cond && fn()` / ternary side-effect statements are idiomatic here.

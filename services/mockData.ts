@@ -1,11 +1,12 @@
 import { Patient, Gender, PacStatus, PatientStatus, Investigation } from '../types';
+import { localYmd } from '../utils/dates';
 
 // Helper to create dates relative to today for dynamic POD calculation demo
 const today = new Date();
 const daysAgo = (days: number) => {
   const date = new Date(today);
   date.setDate(date.getDate() - days);
-  return date.toISOString().split('T')[0];
+  return localYmd(date);
 };
 
 const mockInvestigations: Investigation[] = [

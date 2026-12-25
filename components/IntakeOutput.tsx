@@ -9,11 +9,10 @@ import { useAuth } from '../contexts/AppContext';
 import { IntakeOutputEntry, IOType } from '../types';
 import { fetchIntakeOutput, addIntakeOutputEntry, deleteIntakeOutputEntry } from '../services/intakeOutputService';
 import { toast } from '../utils/toast';
+import { localYmd, nowLocalMinute } from '../utils/dates';
 
 const INTAKE_CATEGORIES = ['Oral Fluids', 'IV Fluids', 'Blood Products', 'NG/PEG Feed', 'Medications'];
 const OUTPUT_CATEGORIES = ['Urine', 'Drain', 'Nasogastric', 'Stool', 'Vomitus', 'Blood Loss'];
-
-const today = () => new Date().toISOString().slice(0, 10);
 
 interface Props {
   patientIpNo: string;
@@ -30,7 +29,7 @@ const IntakeOutput: React.FC<Props> = ({ patientIpNo }) => {
     type: 'intake' as IOType,
     category: INTAKE_CATEGORIES[0],
     amountMl: '',
-    recordedAt: `${today()}T${new Date().toTimeString().slice(0, 5)}`,
+    recordedAt: nowLocalMinute(),
     notes: '',
   });
 
@@ -88,7 +87,7 @@ const IntakeOutput: React.FC<Props> = ({ patientIpNo }) => {
   const grouped = useMemo(() => {
     const map = new Map<string, IntakeOutputEntry[]>();
     for (const e of entries) {
-      const day = e.recordedAt.slice(0, 10);
+      const day = localYmd(new Date(e.recordedAt)); // midnight to midnight here, not in UTC
       const arr = map.get(day) ?? [];
       arr.push(e);
       map.set(day, arr);
@@ -113,7 +112,7 @@ const IntakeOutput: React.FC<Props> = ({ patientIpNo }) => {
           <h3 className="font-semibold text-slate-800">Fluid Balance</h3>
         </div>
         <button
-          onClick={() => setShowAdd(v => !v)}
+          onClick={() => { setForm(f => ({ ...f, recordedAt: nowLocalMinute() })); setShowAdd(v => !v); }}
           className="flex items-center gap-1.5 px-3 py-1.5 bg-teal-600 text-white text-sm rounded-lg hover:bg-teal-700"
         >
           <Plus className="w-4 h-4" />

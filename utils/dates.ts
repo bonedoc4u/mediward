@@ -21,6 +21,16 @@ export function todayYmd(): string {
   return localYmd(new Date());
 }
 
+/**
+ * Now, as a date-and-time box (`datetime-local`) holds it: YYYY-MM-DDTHH:mm in
+ * the device's timezone. To store it in the database, send
+ * `new Date(value).toISOString()`: without a zone the server reads it as UTC.
+ */
+export function nowLocalMinute(d = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${localYmd(d)}T${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**

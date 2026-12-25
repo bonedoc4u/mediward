@@ -13,6 +13,7 @@
  */
 
 import { Patient, Gender, DischargeSummary } from '../types';
+import { todayYmd } from '../utils/dates';
 
 // ─── Lightweight FHIR R4 type stubs (no external dependency) ─────────────────
 type FhirResource = Record<string, unknown>;
@@ -78,7 +79,7 @@ function buildPatient(p: Patient): FhirResource {
 }
 
 function buildEncounter(p: Patient): FhirResource {
-  const period: FhirPeriod = { start: p.doa ?? new Date().toISOString().split('T')[0] };
+  const period: FhirPeriod = { start: p.doa ?? todayYmd() };
   if (p.dod) period.end = p.dod;
   return {
     resourceType: 'Encounter',
@@ -349,7 +350,7 @@ export function downloadFhirBundle(patients: Patient[], filename?: string): void
   const url  = URL.createObjectURL(blob);
   const a    = document.createElement('a');
   a.href     = url;
-  a.download = filename ?? `fhir-bundle-${new Date().toISOString().split('T')[0]}.json`;
+  a.download = filename ?? `fhir-bundle-${todayYmd()}.json`;
   a.click();
   URL.revokeObjectURL(url);
 }

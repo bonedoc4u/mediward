@@ -9,6 +9,7 @@ import { NursingNote, NursingShift } from '../types';
 import { fetchNursingNotes, addNursingNote } from '../services/nursingNotesService';
 import { ClipboardList, Plus, Save, Moon, Sun, Sunset } from 'lucide-react';
 import { can } from '../utils/permissions';
+import { localYmd } from '../utils/dates';
 
 const SHIFT_CONFIG: Record<NursingShift, { icon: React.ReactNode; color: string; label: string }> = {
   Morning:   { icon: <Sun className="w-3.5 h-3.5" />,    color: 'bg-amber-50 text-amber-700 border-amber-200',   label: 'Morning' },
@@ -61,7 +62,7 @@ const NursingNotes: React.FC<Props> = ({ patientIpNo, hospitalId }) => {
   }, []);
 
   const grouped = notes.reduce<Record<string, NursingNote[]>>((acc, n) => {
-    const date = n.createdAt.split('T')[0];
+    const date = localYmd(new Date(n.createdAt));
     if (!acc[date]) acc[date] = [];
     acc[date].push(n);
     return acc;

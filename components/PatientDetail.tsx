@@ -566,7 +566,7 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
             const url  = URL.createObjectURL(blob);
             const a    = document.createElement('a');
             a.href     = url;
-            a.download = `patient_${patient.ipNo}_${new Date().toISOString().slice(0, 10)}.json`;
+            a.download = `patient_${patient.ipNo}_${todayYmd()}.json`;
             a.click();
             URL.revokeObjectURL(url);
           }}
