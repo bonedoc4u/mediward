@@ -19,6 +19,7 @@ on:
       - 'supabase/config.toml'
       - 'scripts/check-rebuilt-database.sql'
       - 'scripts/check-two-hospitals.sql'
+      - 'scripts/check-change-history.sql'
       - '.github/workflows/db-rebuild.yml'
   push:
     branches: [main]
@@ -27,6 +28,7 @@ on:
       - 'supabase/config.toml'
       - 'scripts/check-rebuilt-database.sql'
       - 'scripts/check-two-hospitals.sql'
+      - 'scripts/check-change-history.sql'
       - '.github/workflows/db-rebuild.yml'
 
 concurrency:
@@ -56,6 +58,9 @@ jobs:
 
       - name: Check one hospital cannot write into another's charts
         run: docker exec -i supabase_db_mediward psql -q -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/check-two-hospitals.sql
+
+      - name: Check every change leaves a history that only admins can read
+        run: docker exec -i supabase_db_mediward psql -q -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/check-change-history.sql
 
       - name: Stop
         if: always()
