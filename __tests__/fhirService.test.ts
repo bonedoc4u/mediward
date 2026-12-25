@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { patientToFhirResource, patientsToFhirBundle, downloadFhirBundle } from '../services/fhirService';
+import { patientToFhirBundle, patientToFhirResource, patientsToFhirBundle, downloadFhirBundle } from '../services/fhirService';
 import { Patient, PatientStatus, PacStatus, Gender } from '../types';
 
 const makePatient = (overrides: Partial<Patient> = {}): Patient => ({
@@ -20,6 +20,13 @@ const makePatient = (overrides: Partial<Patient> = {}): Patient => ({
   labResults: [],
   todos: [],
   ...overrides,
+});
+
+it('progress notes are what the doctor wrote, not the copy of the diagnosis (audit CLIN-305)', () => {
+  const bundle = JSON.stringify(patientToFhirBundle(makePatient({ dailyRounds: [
+    { date: '2024-03-02', note: 'Copy of diagnosis', todos: [], roundNote: 'Fever 101' }, { date: '2024-03-03', note: 'Copy of diagnosis', todos: [] }] })));
+  expect(bundle).toContain('Fever 101');
+  expect(bundle).not.toContain('Copy of diagnosis');
 });
 
 // ─── patientToFhirResource ────────────────────────────────────────────────────

@@ -34,7 +34,8 @@ const EmergencyPatientView: React.FC<Props> = ({ patient, reason, onClose }) => 
   }, [onClose]);
 
   const pendingTodos = patient.todos.filter(t => !t.isDone);
-  const latestRound = [...patient.dailyRounds].sort((a, b) => b.date.localeCompare(a.date))[0];
+  // roundNote is what the doctor wrote; `note` only holds a copy of the diagnosis.
+  const latestRound = patient.dailyRounds.filter(r => r.roundNote?.trim()).sort((a, b) => b.date.localeCompare(a.date))[0];
   const recentLabs = [...patient.labResults]
     .sort((a, b) => compareLabs(b, a))
     .slice(0, 6);
@@ -115,7 +116,7 @@ const EmergencyPatientView: React.FC<Props> = ({ patient, reason, onClose }) => 
               <p className="text-xs font-bold text-slate-400 uppercase tracking-wide flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5" /> Latest Round Note ({latestRound.date})
               </p>
-              <p className="text-slate-700 mt-0.5 whitespace-pre-wrap">{latestRound.note || '—'}</p>
+              <p className="text-slate-700 mt-0.5 whitespace-pre-wrap">{latestRound.roundNote}</p>
             </div>
           )}
 
