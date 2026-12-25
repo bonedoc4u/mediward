@@ -20,6 +20,7 @@ import { patientGoneError, patientGoneMessage, saveUnreachableMessage } from '..
 import { toast } from '../../../../utils/toast';
 import { answerClash, askAbout, ClashError, type Choice, type Clash } from '../clash/clashStore';
 import { inOrder } from './inOrder';
+import { OTHER_RECORD_MESSAGE, isOtherRecord } from './otherRecord';
 import { changedColumns, markSent, unknownEdit, type PatientEdit } from './patientEdit';
 import { rowOf, sendPatientEdit, type SendOutcome } from './sendPatientEdit';
 import { same } from './same';
@@ -142,6 +143,8 @@ export function usePatientSaving({
 
   const updatePatient = useCallback((updated: Patient, opts?: UpdateOptions) => {
     const { ipNo } = updated;
+    // An edit of one patient must never be written onto another (audit CLIN-309).
+    if (opts?.startedFrom && isOtherRecord(opts.startedFrom, updated)) { toast.error(OTHER_RECORD_MESSAGE); return; }
     const listed = patientsRef.current.find(p => p.ipNo === ipNo);
     const started = opts?.startedFrom ?? listed;
     // Only what was typed now is cleaned: cleaning must not look like a change.

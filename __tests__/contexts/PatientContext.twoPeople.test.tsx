@@ -190,6 +190,16 @@ describe('both online', () => {
     await settled();
     expect(server.row).toMatchObject({ mobile: '9111111111', bed: '09', drug_allergies: ['Penicillin'] });
   });
+
+  it('an edit begun from another patient is refused, not written here (audit CLIN-309)', async () => {
+    const opened = { ...mine(), ipNo: 'OTHER-1' };
+    await act(async () => ctx.updatePatient({ ...mine(), diagnosis: 'Of the other patient' }, { startedFrom: opened }));
+    await settled();
+    expect(server.sent).toEqual([]);
+    expect(getQueue()).toHaveLength(0);
+    expect(mine().diagnosis).toBe(start.diagnosis);
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Not saved'));
+  });
 });
 
 const answer = async (choice: Choice) => {
