@@ -4,6 +4,7 @@ import { CheckCircle, Save } from 'lucide-react';
 import { PatientStatus, type DeathSummary, type Patient } from '../../../types';
 import { nowLocalMinute } from '../../../utils/dates';
 import ConfirmDeathDialog from './ConfirmDeathDialog';
+import { treatmentSentences } from './recordedFacts';
 import { deathTimeError, readableTime } from './deathTime';
 
 /** Safari on a Mac shows today's date in an empty box, just like a filled one: hide it until the box is used. */
@@ -15,7 +16,7 @@ const DEFAULT_DEATH = (p: Patient): DeathSummary => ({
   antecedentCause: p.diagnosis,
   underlyingCause: p.comorbidities.join(', '),
   otherConditions: '',
-  clinicalCourse: `${p.name} (${p.age}y/${p.gender}) was admitted on ${p.doa} with ${p.diagnosis}. ${p.procedure ? `Underwent ${p.procedure}${p.dos ? ` on ${p.dos}` : ''}.` : 'Managed conservatively.'}`,
+  clinicalCourse: `${p.name} (${p.age}y/${p.gender}) was admitted on ${p.doa} with ${p.diagnosis}. ${treatmentSentences(p)}`.trim(),
   unnaturalDeath: false,
   policeIntimated: false,
   postMortemDone: false,

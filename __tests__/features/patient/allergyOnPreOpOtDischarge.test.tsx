@@ -105,6 +105,7 @@ describe.each(ANSWERS)('"%s"', (words, over) => {
     };
     render(<DischargeSummaryView />);
     expect(screen.getAllByText(words)).toHaveLength(2);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Condition at Discharge' }), { target: { value: 'Stable' } }); // no PDF without it
     fireEvent.click(screen.getByRole('button', { name: /pdf/i }));
     const at = h.printed.indexOf('DRUG ALLERGIES');
     expect(at).toBeGreaterThan(-1);

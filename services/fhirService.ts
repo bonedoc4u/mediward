@@ -174,8 +174,10 @@ function buildCompositionSections(p: Patient): FhirSection[] {
     if (ds.restrictions)          sections.push(sec('Activity Restrictions',  '74205-5', 'Activity restrictions',  ds.restrictions));
   }
 
-  if (p.dailyRounds.length > 0) {
-    const notes = p.dailyRounds.map(r => `${r.date}: ${r.note}`).join('\n');
+  // roundNote is what the doctor wrote; `note` only holds a copy of the diagnosis.
+  const written = p.dailyRounds.filter(r => r.roundNote?.trim());
+  if (written.length > 0) {
+    const notes = written.map(r => `${r.date}: ${r.roundNote}`).join('\n');
     sections.push(sec('Clinical Progress Notes', '11506-3', 'Progress note', notes));
   }
 
