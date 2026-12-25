@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useApp, useConfig } from '../contexts/AppContext';
-import { Patient, PatientStatus, DischargeSummary as DS, DamaSummary } from '../types';
+import { Patient, PatientStatus, DischargeSummary as DS } from '../types';
 import { jsPDF } from 'jspdf';
 import {
   ArrowLeft, FileDown, Save, Search, FileText,
@@ -8,8 +8,11 @@ import {
 } from 'lucide-react';
 import BottomSheetPicker from './ui/BottomSheetPicker';
 import FullListNotice from './discharge/FullListNotice';
-import { nowLocalMinute, todayYmd } from '../utils/dates';
+import { todayYmd } from '../utils/dates';
 import DeathForm from '../src/features/discharge/DeathForm';
+import DamaForm from '../src/features/discharge/DamaForm';
+import CheckOldText from '../src/features/discharge/CheckOldText';
+import { defaultSummary, operationParts } from '../src/features/discharge/recordedFacts';
 import { useReturnToBed } from '../src/features/beds/useReturnToBed';
 import AllergyStatus from '../src/features/patient/AllergyStatus';
 import { allergyPrintText } from '../src/features/patient/allergyPrint';
@@ -23,50 +26,6 @@ function formatFractures(patient: Patient): string {
     const classifications = f.classifications.map(c => `${c.system} ${c.grade}`).join(', ');
     return `${label}${side}${classifications ? `: ${classifications}` : ''}`;
   }).join('; ');
-}
-
-// ─── Auto-generate hospital course from patient data ───
-function buildDefaultCourse(patient: Patient): string {
-  const parts: string[] = [];
-  parts.push(
-    `${patient.name} (${patient.age}y / ${patient.gender}) was admitted on ${patient.doa} with ${patient.diagnosis}.`
-  );
-  if (patient.comorbidities.length > 0) {
-    parts.push(`Known comorbidities: ${patient.comorbidities.join(', ')}.`);
-  }
-  if (patient.procedure) {
-    parts.push(
-      `${patient.dos ? `On ${patient.dos}, ` : ''}${patient.procedure} was performed under anesthesia. Post-operative course was uneventful.`
-    );
-  } else {
-    parts.push('Patient was managed conservatively.');
-  }
-  const sortedRounds = [...(patient.dailyRounds || [])]
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-  if (sortedRounds.length > 0) {
-    parts.push('\nPost-operative progress:');
-    sortedRounds.slice(-4).forEach(r => {
-      if (r.note) parts.push(`${r.date}: ${r.note}`);
-    });
-  }
-  return parts.join(' ');
-}
-
-function buildDefaultSummary(patient: Patient): DS {
-  return {
-    hospitalCourse: buildDefaultCourse(patient),
-    conditionAtDischarge: 'Stable, afebrile, vitals within normal limits. Wound healthy.',
-    dischargeMedications: '',
-    followUpInstructions: 'Review in OPD.',
-    followUpDate: '',
-    woundCare: 'Keep wound clean and dry. Change dressing as advised.',
-    restrictions: 'As advised by surgeon.',
-    attendingDoctor: '',
-    residentDoctor: '',
-    icd10Code: '',
-    icd10Secondary: '',
-    finalDiagnosis: patient.diagnosis,
-  };
 }
 
 // ─── Common ICD-10 codes for surgical wards ───────────────────────
@@ -303,9 +262,9 @@ const MultiDiagnosisField: React.FC<{
 
 // ─── Editable section field ───
 const DocField = ({
-  label, value, onChange, rows = 3, readOnly = false,
+  label, value, onChange, rows = 3, readOnly = false, id, error,
 }: {
-  label: string; value: string; onChange?: (v: string) => void; rows?: number; readOnly?: boolean;
+  id?: string; error?: string; label: string; value: string; onChange?: (v: string) => void; rows?: number; readOnly?: boolean;
 }) => {
   const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -327,6 +286,7 @@ const DocField = ({
       ) : (
         <textarea
           ref={ref}
+          id={id} aria-label={label} aria-invalid={!!error}
           rows={rows}
           value={value}
           onChange={e => {
@@ -339,6 +299,7 @@ const DocField = ({
           placeholder={`Enter ${label.toLowerCase()}...`}
         />
       )}
+      {error && <p role="alert" className="mt-1 text-xs font-semibold text-vital-critical-fg">{error}</p>}
     </div>
   );
 };
@@ -534,85 +495,6 @@ const MedicationPicker: React.FC<{
   );
 };
 
-// ─── DAMA Form ───────────────────────────────────────────────────────────────
-const DEFAULT_DAMA = (p: Patient): DamaSummary => ({
-  dateTime: nowLocalMinute(),
-  clinicalCondition: `${p.name} (${p.age}y/${p.gender}), admitted ${p.doa} with ${p.diagnosis}. Current status: ${p.patientStatus}.`,
-  patientReason: '',
-  risksExplained: 'The risks of leaving against medical advice, including deterioration, complications, and potential mortality, were explained to the patient/relative in their preferred language.',
-  witnessName: '',
-  signatureObtained: false,
-  attendingDoctor: '',
-  residentDoctor: '',
-});
-
-const DamaFormComponent: React.FC<{ patient: Patient; onUpdate: (p: Patient, opts?: { startedFrom?: Patient }) => void }> = ({ patient, onUpdate }) => {
-  const [form, setForm] = useState<DamaSummary>(patient.damaSummary ?? DEFAULT_DAMA(patient));
-  const [saved, setSaved] = useState(false);
-  const upd = <K extends keyof DamaSummary>(k: K, v: DamaSummary[K]) => { setForm(f => ({ ...f, [k]: v })); setSaved(false); };
-  const startedFrom = useRef(patient);
-  const handleSave = () => {
-    const next = { ...patient, damaSummary: form };
-    onUpdate(next, { startedFrom: startedFrom.current });
-    startedFrom.current = next;
-    setSaved(true);
-  };
-  return (
-    <div className="space-y-4">
-      {/* Confirmed by reading (not assumed): this is the DAMA warning banner the task
-          brief anticipated. Maps to the full vital-warning triplet. The original used
-          two amber text shades (900 for the bold title, 700 for the body) but only one
-          text-vital-warning-fg token exists -> both map to it (minor loss of the
-          title/body weight distinction, documented judgment call). */}
-      <div className="bg-vital-warning-surface border border-vital-warning-border rounded-xl p-4">
-        <h2 className="font-bold text-vital-warning-fg text-sm mb-1">Discharge Against Medical Advice (DAMA)</h2>
-        <p className="text-xs text-vital-warning-fg">Document this DAMA carefully — patient/relative has refused continued in-patient care.</p>
-      </div>
-      <div className="bg-surface-card rounded-xl border border-line p-5 space-y-4">
-        <div>
-          <label className="text-[11px] font-bold uppercase tracking-widest text-ink-muted">Date & Time of DAMA</label>
-          <input type="datetime-local" value={form.dateTime} onChange={e => upd('dateTime', e.target.value)} className="w-full mt-1 text-sm border border-line rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-vital-warning" />
-        </div>
-        {([['clinicalCondition','Clinical Condition at Time of DAMA',3],['patientReason','Reason Given by Patient / Relative',2],['risksExplained','Risks Explained (document verbatim)',3],['witnessName','Witness Name',1]] as [keyof DamaSummary, string, number][]).map(([key, label, rows]) => (
-          <div key={key}>
-            <label className="text-[11px] font-bold uppercase tracking-widest text-ink-muted">{label}</label>
-            {rows === 1
-              ? <input type="text" value={form[key] as string} onChange={e => upd(key, e.target.value as DamaSummary[typeof key])} className="w-full mt-1 text-sm border border-line rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-vital-warning" />
-              : <textarea rows={rows} value={form[key] as string} onChange={e => upd(key, e.target.value as DamaSummary[typeof key])} className="w-full mt-1 text-sm border border-line rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-vital-warning resize-none" />
-            }
-          </div>
-        ))}
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="text-[11px] font-bold uppercase tracking-widest text-ink-muted">Attending Doctor</label>
-            <input type="text" value={form.attendingDoctor} onChange={e => upd('attendingDoctor', e.target.value)} placeholder="Dr. ..." className="w-full mt-1 text-sm border border-line rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-vital-warning" />
-          </div>
-          <div>
-            <label className="text-[11px] font-bold uppercase tracking-widest text-ink-muted">Resident Doctor</label>
-            <input type="text" value={form.residentDoctor} onChange={e => upd('residentDoctor', e.target.value)} placeholder="Dr. ..." className="w-full mt-1 text-sm border border-line rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-vital-warning" />
-          </div>
-        </div>
-        <label className="flex items-center gap-3 cursor-pointer">
-          <input type="checkbox" checked={form.signatureObtained} onChange={e => upd('signatureObtained', e.target.checked)} className="w-4 h-4 accent-vital-warning" />
-          <span className="text-sm font-medium text-ink">Patient / Next-of-kin signature obtained on DAMA form</span>
-        </label>
-        {/* JUDGMENT CALL: NOT solid bg-vital-normal/bg-vital-warning + text-white, despite
-            that being listed as an option in the mapping table for the green case. Same
-            contrast finding made twice already in this plan (Task 4's Conservative button;
-            OTListManagement's Export Excel button): dark-mode --color-vital-normal (#4ade80)
-            and --color-vital-warning (#fbbf24) are both light/bright colors, and white text
-            on either computes to poor contrast as a solid button fill. Uses the pale
-            surface/fg trio + hover:opacity-90 instead, same fix applied at both other
-            Save buttons in this file (Death form below, main toolbar). */}
-        <button onClick={handleSave} className={`flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg transition-colors ${saved ? 'bg-vital-normal-surface text-vital-normal-fg hover:opacity-90' : 'bg-vital-warning-surface text-vital-warning-fg hover:opacity-90'}`}>
-          {saved ? <CheckCircle className="w-4 h-4" /> : <Save className="w-4 h-4" />}
-          {saved ? 'Saved!' : 'Save DAMA Record'}
-        </button>
-      </div>
-    </div>
-  );
-};
-
 // ─── Discharge Document Form ───
 const DischargeForm: React.FC<{
   patient: Patient;
@@ -622,10 +504,11 @@ const DischargeForm: React.FC<{
 }> = ({ patient, onUpdate, onBack, onReadmit }) => {
   const { hospitalName, department } = useConfig();
   const [summary, setSummary] = useState<DS>(
-    patient.dischargeSummary || buildDefaultSummary(patient)
+    patient.dischargeSummary || defaultSummary(patient)
   );
   const [saved, setSaved] = useState(false);
   const [confirmReadmit, setConfirmReadmit] = useState(false);
+  const [conditionMissing, setConditionMissing] = useState(false);
   const [docMode, setDocMode] = useState<'discharge' | 'dama' | 'death'>('discharge');
 
   // The record as it was when this form was filled in, or last saved.
@@ -634,7 +517,7 @@ const DischargeForm: React.FC<{
   // Reset if patient changes
   useEffect(() => {
     startedFrom.current = patient;
-    setSummary(patient.dischargeSummary || buildDefaultSummary(patient));
+    setSummary(patient.dischargeSummary || defaultSummary(patient));
   }, [patient.ipNo]);
 
   const update = useCallback((key: keyof DS, value: string) => {
@@ -651,6 +534,11 @@ const DischargeForm: React.FC<{
   }, [patient, summary, onUpdate]);
 
   const handleExportPdf = useCallback(() => {
+    if (!summary.conditionAtDischarge.trim()) {
+      setConditionMissing(true);
+      document.getElementById('condition-at-discharge')?.focus();
+      return;
+    }
     const doc = new jsPDF({ unit: 'mm', format: 'a4' });
     const pw = doc.internal.pageSize.getWidth();
     const ph = doc.internal.pageSize.getHeight();
@@ -758,10 +646,10 @@ const DischargeForm: React.FC<{
       bodyText(summary.icd10Secondary);
     }
 
-    if (patient.procedure) {
-      sectionHeader('PROCEDURE / OPERATION DONE');
-      bodyText(patient.procedure + (patient.dos ? `  (Date: ${patient.dos})` : ''));
-    }
+    operationParts(patient).forEach(part => {
+      sectionHeader(part.title.toUpperCase());
+      bodyText(part.text);
+    });
 
     if ((patient.fractures ?? []).length > 0) {
       sectionHeader('FRACTURE CLASSIFICATION');
@@ -921,7 +809,7 @@ const DischargeForm: React.FC<{
       </div>
 
       {/* DAMA template */}
-      {docMode === 'dama' && <DamaFormComponent patient={patient} onUpdate={onUpdate} />}
+      {docMode === 'dama' && <DamaForm patient={patient} onUpdate={onUpdate} />}
 
       {/* Death Summary template */}
       {docMode === 'death' && <DeathForm patient={patient} onUpdate={onUpdate} />}
@@ -937,6 +825,7 @@ const DischargeForm: React.FC<{
 
       {/* ── Document (discharge mode only) ── */}
       {docMode !== 'discharge' ? null : <>
+      <CheckOldText texts={[summary.hospitalCourse, summary.conditionAtDischarge]} />
       {/* (discharge document rendered below) */}
       <div className="bg-surface-card rounded-xl shadow-md border border-line max-w-4xl mx-auto">
         {/* Document Header — overflow-hidden kept here so the dark bg clips to rounded-xl corners.
@@ -984,7 +873,7 @@ const DischargeForm: React.FC<{
               ['Date of Admission', patient.doa],
               ['Date of Discharge', patient.dod || <span className="text-ink-muted italic">Not yet discharged</span>],
               ['Contact', patient.mobile],
-              ['Comorbidities', patient.comorbidities.join(', ') || 'None'],
+              ['Comorbidities', patient.comorbidities.join(', ') || 'None recorded'],
             ].map(([label, val]) => (
               <div key={String(label)}>
                 <span className="block text-[10px] font-bold uppercase tracking-wide text-ink-muted">{label}</span>
@@ -1019,13 +908,7 @@ const DischargeForm: React.FC<{
 
           {/* Admission Diagnosis (read-only) */}
           <DocField label="Admission Diagnosis" value={patient.diagnosis} readOnly />
-          {patient.procedure && (
-            <DocField
-              label={`Procedure / Operation Done${patient.dos ? ` (Date: ${patient.dos})` : ''}`}
-              value={patient.procedure}
-              readOnly
-            />
-          )}
+          {operationParts(patient).map(part => <DocField key={part.title} label={part.title} value={part.text} readOnly />)}
 
           {(patient.fractures ?? []).length > 0 && (
             <DocField
@@ -1052,8 +935,10 @@ const DischargeForm: React.FC<{
           />
           <DocField
             label="Condition at Discharge"
+            id="condition-at-discharge"
             value={summary.conditionAtDischarge}
-            onChange={v => update('conditionAtDischarge', v)}
+            onChange={v => { update('conditionAtDischarge', v); setConditionMissing(false); }}
+            error={conditionMissing ? 'Write the condition at discharge first. The PDF cannot be made without it.' : undefined}
             rows={2}
           />
           <MedicationPicker
