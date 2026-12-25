@@ -11,7 +11,7 @@ import BottomSheetPicker from './ui/BottomSheetPicker';
 import { calcPod } from './HandoverSummary';
 import type { SnapshotFilter } from './HandoverSummary';
 import WardControls, { type WardFilters } from '../src/features/ward/WardControls';
-import { buildShiftSnapshot, exportShiftHandoverPDF } from '../utils/shiftHandover';
+import { exportShiftHandoverPDF } from '../utils/shiftHandover';
 import { countRoundedToday } from '../src/features/rounds/roundNotes';
 import TodaySchedule from './TodaySchedule';
 import SharesBedMark from '../src/features/beds/SharesBedMark';
@@ -220,7 +220,7 @@ const WardDashboard: React.FC<Props> = memo(({ patients, viewMode = 'home', onAd
     [patients],
   );
   const handleExportShiftHandover = () => {
-    exportShiftHandoverPDF(buildShiftSnapshot(activeWardPatients, today), today).catch(err => {
+    exportShiftHandoverPDF(activeWardPatients, today).catch(err => {
       console.error('[export] shift handover PDF failed:', err);
       toast.error('Could not generate the PDF. Please try again.');
     });
