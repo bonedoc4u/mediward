@@ -346,8 +346,6 @@ const VitalsWidget: React.FC<Props> = ({ vitals, onAdd, patientIpNo }) => {
         toast.error(`⚠️ CRITICAL: NEWS2 Score is ${news2Score}! Immediate escalation required.`);
         // Audit log — creates a tamper-evident record of the critical alert (CDSCO MDR requirement)
         logAuditEvent(
-          user?.id ?? 'system',
-          user?.name ?? 'system',
           'VIEW',
           'patient',
           patientIpNo ?? 'unknown',

@@ -9,6 +9,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Capacitor } from '@capacitor/core';
 import { Patient } from '../types';
+import { logExport } from '../services/auditLog';
 
 interface ExportOptions {
   source: string;
@@ -89,4 +90,5 @@ export async function exportAdmissionListPDF(opts: ExportOptions): Promise<void>
   } else {
     doc.save(fileName);
   }
+  logExport('admission list PDF', { patients: patients.length });
 }
