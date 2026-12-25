@@ -160,7 +160,9 @@ supabase db push --project-ref $PROD_PROJECT_REF
 Never load a backup over the live database: that can destroy newer records.
 Restore into a **new, empty** Supabase project, compare it, then point the app
 at it. `test-restore.sh` shows the exact order: migrations, `data.sql`, X-ray
-files, compare fingerprints. This has only been tried on a database on this
+files, compare fingerprints. It lifts the type and size limits of the X-ray
+folder while the files go back (iPhone photos are refused otherwise) and then
+sets them again; do the same. This has only been tried on a database on this
 Mac, not on a hosted project, so get help before doing it for a real hospital.
 
 ---
