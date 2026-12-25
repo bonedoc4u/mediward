@@ -110,6 +110,29 @@ BEGIN
     RAISE EXCEPTION 'the rule that a listed allergy clears no_known_allergies is missing';
   END IF;
 
+  -- 9. Every table keeps a history of its changes (SEC-106, DATA-209), or is
+  --    left out here on purpose: the two logs themselves, accepted terms
+  --    (only ever added) and the public status page.
+  SELECT string_agg(c.relname, ', ') INTO bad
+  FROM pg_class c
+  WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+    AND c.relname NOT IN ('change_history', 'audit_log', 'compliance_acceptances', 'status_incidents')
+    AND NOT EXISTS (SELECT 1 FROM pg_trigger t
+                    WHERE t.tgrelid = c.oid AND t.tgname = 'zz_record_change' AND t.tgenabled = 'O');
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'Tables whose changes leave no history: %', bad;
+  END IF;
+
+  -- 10. Through the API both logs can only be read.
+  SELECT string_agg(DISTINCT grantee || ' ' || privilege_type || ' ' || table_name, ', ') INTO bad
+  FROM information_schema.role_table_grants
+  WHERE table_schema = 'public' AND privilege_type <> 'SELECT'
+    AND (table_name = 'change_history' AND grantee IN ('anon', 'authenticated', 'service_role')
+      OR table_name = 'audit_log' AND grantee IN ('anon', 'authenticated'));
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'The history can be changed: %', bad;
+  END IF;
+
   RAISE NOTICE 'Rebuilt database checks passed.';
 END
 $check$;

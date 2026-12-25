@@ -10,7 +10,7 @@ import { migrationPath, migrationsAfter } from './helpers/migrations';
 
 // First written in 20261114180000; redefined when the links to patients changed.
 const FIRST = '20261114180000_erase_patient_data.sql';
-const FILE = '20261224100000_records_linked_to_hospital.sql';
+const FILE = '20261226100000_change_history.sql';
 const sql = fs.readFileSync(migrationPath(FILE), 'utf8');
 // The function body only, without the header comment.
 const body = sql.slice(sql.indexOf('CREATE OR REPLACE FUNCTION public.erase_patient_data'));
