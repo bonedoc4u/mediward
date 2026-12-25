@@ -65,7 +65,6 @@ const PacEditor: React.FC<Props> = ({ patient, onChange }) => {
 
       <PacFlowChart
         pacFlow={patient.pacFlow}
-        patientIpNo={patient.ipNo}
         onChange={updated => { setBlocked(null); onChange(applyPacFlowChange(patient, updated)); }}
       />
     </div>

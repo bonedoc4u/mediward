@@ -13,6 +13,7 @@ import { Capacitor } from '@capacitor/core';
 import { Patient } from '../types';
 import { calculatePOD, sortByBed } from './calculations';
 import { allergyPrintText } from '../src/features/patient/allergyPrint';
+import { logExport } from '../services/auditLog';
 
 export interface WardSection {
   name: string;
@@ -141,4 +142,5 @@ export async function exportWardListPDF(opts: ExportOptions): Promise<void> {
   } else {
     doc.save(fileName);
   }
+  logExport('ward list PDF', { patients: sections.reduce((n, s) => n + s.patients.length, 0) });
 }

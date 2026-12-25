@@ -2,6 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { Patient } from '../types';
 import { patientToFhirBundle, parseFhirPatient } from '../services/fhirService';
 import { X, Download, Copy, Check, ChevronDown, ChevronUp, Shield, FileJson, AlertTriangle } from 'lucide-react';
+import { logExport } from '../services/auditLog';
 
 interface Props {
   patient: Patient;
@@ -22,6 +23,7 @@ const FHIRExportModal: React.FC<Props> = ({ patient, onClose }) => {
   if (!patient.age) missingFields.push('age / date of birth');
 
   const handleCopy = useCallback(async () => {
+    logExport('FHIR text, copied', { ipNo: patient.ipNo });
     try {
       await navigator.clipboard.writeText(jsonString);
       setCopied(true);
@@ -37,7 +39,7 @@ const FHIRExportModal: React.FC<Props> = ({ patient, onClose }) => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }
-  }, [jsonString]);
+  }, [jsonString, patient.ipNo]);
 
   const handleDownload = useCallback(() => {
     const blob = new Blob([jsonString], { type: 'application/fhir+json' });
@@ -47,6 +49,7 @@ const FHIRExportModal: React.FC<Props> = ({ patient, onClose }) => {
     a.download = `FHIR_${patient.ipNo}_${patient.name.replace(/\s+/g, '_')}.fhir.json`;
     a.click();
     URL.revokeObjectURL(url);
+    logExport('FHIR file', { ipNo: patient.ipNo });
   }, [jsonString, patient.ipNo, patient.name]);
 
   const ResourceCount = ({ label, count, color }: { label: string; count: number; color: string }) => (

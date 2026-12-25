@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import { Capacitor } from '@capacitor/core';
 import { resolveImageUrl } from '../services/storageService';
+import { logExport } from '../services/auditLog';
 
 interface ScanForExport {
   type: string;
@@ -180,4 +181,5 @@ export async function exportRadiologyPDF(
     pdf.save(fileName);
     onProgress?.(100);
   }
+  logExport(`${phase === 'PreOp' ? 'pre-op' : 'post-op'} X-rays PDF`, { ipNo: patient.ipNo });
 }

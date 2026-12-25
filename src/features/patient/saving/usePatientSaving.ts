@@ -10,7 +10,6 @@ import { describePatientChange, fetchPatientById } from '../../../../services/pa
 import { keepOnly, queuePatientSave, readQueuedPatientSave, waitingSave } from '../../../../services/patientSaveQueue';
 import { dequeue, isAdmissionWaiting, type QueuedOp } from '../../../../services/syncQueue';
 import { isAuthError, isRoleRefusal } from '../../../../services/syncReplay';
-import { logAuditEvent } from '../../../../services/auditLog';
 import { enrichPatientData } from '../../../../utils/calculations';
 import { hapticSuccess } from '../../../../utils/capacitorInit';
 import { applyPatientUpdate, removePatientsFromList } from '../../../../utils/patientRealtime';
@@ -173,9 +172,6 @@ export function usePatientSaving({
     const direct = !listed || started === listed
       || Object.keys(edit).every(c => same(rowOf(listed)[c], edit[c].from));
     void inOrder(ipNo, () => sendNow(shown, edit, direct, opts?.quiet));
-    if (user) {
-      logAuditEvent(user.id, user.name, 'UPDATE', 'patient', ipNo, `Updated: ${shown.name} (Bed ${shown.bed})`);
-    }
   }, [user, userRef, patientsRef, changeOne, refuse, sendNow]);
 
   /** Sends one waiting save. Throws unless the server confirmed it (see drainQueue). */

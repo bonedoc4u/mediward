@@ -14,6 +14,8 @@ import { useCan } from '../src/features/permissions/useCan';
 import ViewOnlyNote from '../src/features/permissions/ViewOnlyNote';
 import AllergyStatus from '../src/features/patient/AllergyStatus';
 import { allergyPrintText } from '../src/features/patient/allergyPrint';
+import { logExport } from '../services/auditLog';
+import { useConfirmDeleteOrder } from '../src/features/rounds/useConfirmDeleteOrder';
 
 interface Props {
   patients: Patient[];
@@ -41,6 +43,7 @@ const PatientRoundCard = memo(({
   const historicalTodos = !isToday
     ? (patient.dailyRounds?.find(r => r.date === selectedDate)?.todos ?? [])
     : null;
+  const deleteOrder = useConfirmDeleteOrder(onDeleteTodo);
   const displayTodos = historicalTodos ?? patient.todos.filter(t => t.task?.trim());
 
   // Pre-op patient: a surgery still to come (incl. a planned second one), not discharged
@@ -192,7 +195,8 @@ const PatientRoundCard = memo(({
                 </div>
                 {isToday && canWrite && (
                   <button
-                    onClick={() => onDeleteTodo(todo.id)}
+                    onClick={() => deleteOrder.ask(todo)}
+                    aria-label={`Delete order: ${todo.task}`}
                     className="text-ink-muted hover:text-vital-critical opacity-0 group-hover:opacity-100 transition-opacity p-0.5"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -225,6 +229,7 @@ const PatientRoundCard = memo(({
           )}
         </div>
       </div>
+      {deleteOrder.dialog}
     </div>
   );
 });
@@ -307,6 +312,7 @@ const DailyRounds: React.FC<Props> = ({ patients, onUpdatePatient, onSaveRound }
       });
     }
     doc.save(`ToDo_Bed${patient.bed}_${selectedDate}.pdf`);
+    logExport('order list PDF', { ipNo: patient.ipNo });
   }, [isToday, selectedDate]);
 
   // ─── PDF — all patients ───
@@ -388,6 +394,7 @@ const DailyRounds: React.FC<Props> = ({ patients, onUpdatePatient, onSaveRound }
       doc.text('No active patients.', pw / 2, 80, { align: 'center' });
     }
     doc.save(`DailyRounds_${selectedDate}.pdf`);
+    logExport('daily rounds PDF', { patients: flatPatients.length });
   }, [isToday, selectedDate, flatPatients, wardsToDisplay, patientsByWard]);
 
   return (

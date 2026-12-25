@@ -56,25 +56,6 @@ export function saveToStorage<T>(key: string, data: T): boolean {
     return true;
   } catch (err) {
     console.error(`[Persistence] Failed to save "${key}":`, err);
-    if (err instanceof DOMException && err.name === 'QuotaExceededError') {
-      try {
-        const auditKey = getKey('audit_log');
-        const raw = localStorage.getItem(auditKey);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed.data && Array.isArray(parsed.data) && parsed.data.length > 100) {
-            parsed.data = parsed.data.slice(-50);
-            localStorage.setItem(auditKey, JSON.stringify(parsed));
-            const serialized2 = JSON.stringify(makeEnvelope(data));
-            localStorage.setItem(getKey(key), serialized2);
-            if (DURABLE_KEYS.has(key)) {
-              Preferences.set({ key: getKey(key), value: serialized2 }).catch(() => {});
-            }
-            return true;
-          }
-        }
-      } catch { /* ignore */ }
-    }
     return false;
   }
 }

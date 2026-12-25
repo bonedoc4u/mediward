@@ -10,6 +10,7 @@
 import { supabase } from '../lib/supabase';
 import { removePatientFiles } from './storageService';
 import { todayYmd } from '../utils/dates';
+import { logExport } from './auditLog';
 
 // ─── Erase ───────────────────────────────────────────────────────────────────
 
@@ -212,4 +213,5 @@ export async function exportPatientData(ipNo: string, hospitalId: string): Promi
   a.download = `mediward_patient_${ipNo.replace(/[^a-zA-Z0-9]/g, '_')}_${todayYmd()}.json`;
   a.click();
   URL.revokeObjectURL(url);
+  logExport('all data (JSON)', { ipNo });
 }

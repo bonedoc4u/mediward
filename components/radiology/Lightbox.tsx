@@ -9,6 +9,7 @@ import { X, ImageIcon, Loader2, ExternalLink, ChevronLeft, ChevronRight } from '
 import { Investigation } from '../../types';
 import { useSignedUrl } from '../../hooks/useSignedUrl';
 import { isPdfPath } from '../../services/storageService';
+import { logAuditEvent } from '../../services/auditLog';
 import { getModality } from './modality';
 import { registerLightboxClose, unregisterLightboxClose } from '../../hooks/useLightboxBackHandler';
 
@@ -46,6 +47,12 @@ const Lightbox: React.FC<Props> = ({ investigations, initialIndex, onClose }) =>
   useEffect(() => {
     if (!inv) onClose();
   }, [inv, onClose]);
+
+  // Each scan opened is logged once (not on every refresh of it), like opening a patient's record.
+  const opened = inv?.imageUrl ? inv.id : undefined;
+  useEffect(() => {
+    if (opened) logAuditEvent('VIEW', 'imaging', opened, `Opened ${inv?.type ?? 'scan'} of ${inv?.date ?? 'unknown date'}`);
+  }, [opened]);
 
   const cfg = inv ? getModality(inv.type) : null;
   const signedUrl = useSignedUrl(inv?.imageUrl);
