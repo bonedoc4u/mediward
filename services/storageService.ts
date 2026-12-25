@@ -13,8 +13,9 @@ import { supabase } from '../lib/supabase';
 import { generateId } from '../utils/sanitize';
 
 // Allowed image MIME types, plus PDF for scanned/exported reports (e.g. culture
-// reports) — anything else is rejected before upload
-const ALLOWED_MIME_TYPES = new Set([
+// reports) — anything else is rejected before upload. The server refuses the
+// rest too: a change here needs a migration (xrayFileRulesMigration.test.ts).
+export const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
   'image/png',
   'image/webp',
@@ -24,7 +25,7 @@ const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
 ]);
 
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB pre-compression limit
+export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB pre-compression limit
 const MAX_DIMENSION_PX    = 1920;              // max width or height after resize
 const JPEG_QUALITY        = 0.82;             // JPEG quality for compressed output
 const SIGNED_URL_TTL_S    = 3600;             // 1-hour signed URL TTL

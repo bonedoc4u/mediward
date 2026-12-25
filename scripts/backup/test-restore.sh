@@ -61,10 +61,15 @@ say "2/4 Loading the backup…"
 } | sql --single-transaction >/dev/null 2>"$WORK/load.log" || stop "The backup did not load: $(grep -m1 ERROR "$WORK/load.log")"
 
 say "3/4 Restoring the X-ray files…"
+# The type and size limits also stop a restore: an iPhone photo (HEIC) is put
+# back without its type, and older files may be larger. Lift them meanwhile.
+limits="$(sql -tA -c "SELECT format('UPDATE storage.buckets SET file_size_limit = %L, allowed_mime_types = %L WHERE id = %L;', file_size_limit, allowed_mime_types, id) FROM storage.buckets")"
+sql -c "UPDATE storage.buckets SET file_size_limit = NULL, allowed_mime_types = NULL"
 for bucket in "$VOLUME"/files/*/; do
   [ -d "$bucket" ] || continue
   supabase storage cp --experimental -r --workdir "$WORK" "${bucket%/}" ss:/// >>"$WORK/files.log" 2>&1 || stop "The X-ray files did not upload."
 done
+printf '%s\n' "$limits" | sql
 mkdir "$WORK/files"
 if [ -s "$VOLUME/files.sha256" ]; then
   supabase storage cp --experimental -r --workdir "$WORK" ss:///radiology "$WORK/files/" >>"$WORK/files.log" 2>&1 || stop "The X-ray files could not be read back."

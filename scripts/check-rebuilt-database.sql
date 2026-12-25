@@ -50,16 +50,21 @@ BEGIN
     RAISE EXCEPTION 'audit_log write rules: %', bad;
   END IF;
 
-  -- 5. Scan images: the radiology bucket exists, is private, and has
-  --    hospital-scoped rules for all four actions.
-  IF NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'radiology' AND NOT public) THEN
-    RAISE EXCEPTION 'radiology bucket missing or public';
+  -- 5. Scan images: the radiology bucket is private and limits type and size.
+  --    Everyone may open their own hospital's files; adding and deleting also
+  --    needs the role; nobody may replace a file (SEC-107).
+  IF NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'radiology' AND NOT public
+                   AND file_size_limit = 10485760 AND cardinality(allowed_mime_types) > 0) THEN
+    RAISE EXCEPTION 'radiology bucket missing, public or without limits';
   END IF;
-  IF (SELECT count(*) FROM pg_policies
-      WHERE schemaname = 'storage' AND tablename = 'objects'
-        AND policyname LIKE 'radiology_hospital_%'
-        AND (coalesce(qual, '') || coalesce(with_check, '')) LIKE '%hospital_id%') <> 4 THEN
-    RAISE EXCEPTION 'radiology storage rules are not the four hospital-scoped ones';
+  SELECT string_agg(cmd, ', ' ORDER BY cmd) INTO bad
+  FROM pg_policies
+  WHERE schemaname = 'storage' AND tablename = 'objects'
+    AND (coalesce(qual, '') || coalesce(with_check, '')) LIKE '%hospital_id%'
+    AND (cmd = 'SELECT' OR (coalesce(qual, '') || coalesce(with_check, '')) LIKE '%investigations:write%');
+  IF bad IS DISTINCT FROM 'DELETE, INSERT, SELECT'
+     OR (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects') <> 3 THEN
+    RAISE EXCEPTION 'radiology storage rules are not the expected three (found: %)', bad;
   END IF;
 
   -- 6. Live updates never send deletion events: Supabase cannot apply
