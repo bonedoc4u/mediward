@@ -8,6 +8,9 @@
  * Phones (11 Dec 2026): alerts used `new Notification()`, which Android Chrome
  * refuses and iPhone ignores, so phones had no alerts. They are now shown
  * through the service worker. Every alert stays within one hospital.
+ *
+ * The Android app from the store uses the native plugin instead; see
+ * alerts.native.test.tsx.
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -15,8 +18,16 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import { Patient, PatientStatus, PacStatus, Gender } from '../../types';
 import { todayYmd } from '../../utils/dates';
 
-const native = vi.hoisted(() => ({ isNative: false }));
-vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => native.isNative } }));
+const native = vi.hoisted(() => ({ isNative: false, platform: 'web' }));
+vi.mock('@capacitor/core', () => ({
+  Capacitor: { isNativePlatform: () => native.isNative, getPlatform: () => native.platform },
+}));
+// The native plugin must never be touched in a browser.
+const plugin = vi.hoisted(() => ({
+  checkPermissions: vi.fn(), requestPermissions: vi.fn(), schedule: vi.fn(), createChannel: vi.fn(),
+  getDeliveredNotifications: vi.fn(), removeDeliveredNotifications: vi.fn(), removeAllDeliveredNotifications: vi.fn(),
+}));
+vi.mock('@capacitor/local-notifications', () => ({ LocalNotifications: plugin }));
 
 import {
   canShowAlerts, alertPermission, requestNotificationPermission, checkAndNotifyAlerts,
@@ -85,8 +96,9 @@ const patient = (o: Partial<Patient> = {}): Patient => ({
   ...o,
 });
 
-beforeEach(() => { localStorage.clear(); native.isNative = false; });
+beforeEach(() => { localStorage.clear(); native.isNative = false; native.platform = 'web'; });
 afterEach(() => {
+  for (const fn of Object.values(plugin)) expect(fn).not.toHaveBeenCalled();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   delete (navigator as { serviceWorker?: unknown }).serviceWorker;
@@ -104,16 +116,17 @@ describe('canShowAlerts — only where an alert can actually appear', () => {
     device(UA.android, { serviceWorker: false });
     expect(canShowAlerts()).toBe(false);
   });
-  it('the Android app from the store (Capacitor): no', () => {
-    device(UA.android);
+  it('the iPhone app from the store (Capacitor): not yet', () => {
+    device(UA.iphone, { notifications: false });
     native.isNative = true;
+    native.platform = 'ios';
     expect(canShowAlerts()).toBe(false);
     expect(needsHomeScreenForAlerts()).toBe(false);
   });
   it('a browser without notifications: no, and nothing breaks', async () => {
     device(UA.mac, { notifications: false });
     expect(canShowAlerts()).toBe(false);
-    expect(alertPermission()).toBe('unsupported');
+    expect(await alertPermission()).toBe('unsupported');
     await expect(checkAndNotifyAlerts([patient()], 'h-1')).resolves.toBeUndefined();
   });
 });
@@ -223,6 +236,7 @@ describe('TurnOnAlerts — asks only when tapped', () => {
   it('on a phone not yet asked: shows "Turn on" and asks only on the tap', async () => {
     const { requestPermission, N, shown } = device(UA.android);
     render(<TurnOnAlerts patients={[patient()]} hospitalId="h-1" />);
+    await screen.findByRole('button', { name: 'Turn on' });
     expect(requestPermission).not.toHaveBeenCalled();
 
     requestPermission.mockImplementation(async () => { N.permission = 'granted'; return 'granted'; });
@@ -236,23 +250,24 @@ describe('TurnOnAlerts — asks only when tapped', () => {
   it('on a computer: the same', async () => {
     device(UA.mac);
     render(<TurnOnAlerts patients={[]} hospitalId="h-1" />);
-    expect(screen.getByRole('button', { name: 'Turn on' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Turn on' })).toBeInTheDocument();
   });
 
-  it('on an iPhone in Safari: explains Add to Home Screen, with no button', () => {
+  it('on an iPhone in Safari: explains Add to Home Screen, with no button', async () => {
     device(UA.iphone, { notifications: false });
-    render(<TurnOnAlerts patients={[]} hospitalId="h-1" />);
+    await act(async () => { render(<TurnOnAlerts patients={[]} hospitalId="h-1" />); });
     expect(screen.getByText(/Add to Home Screen/)).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it('is not shown once alerts are allowed or refused', () => {
+  it('is not shown once alerts are allowed or refused', async () => {
     device(UA.android, { permission: 'granted' });
-    const { unmount } = render(<TurnOnAlerts patients={[]} hospitalId="h-1" />);
+    let view!: ReturnType<typeof render>;
+    await act(async () => { view = render(<TurnOnAlerts patients={[]} hospitalId="h-1" />); });
     expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
-    unmount();
+    view.unmount();
     device(UA.android, { permission: 'denied' });
-    render(<TurnOnAlerts patients={[]} hospitalId="h-1" />);
+    await act(async () => { render(<TurnOnAlerts patients={[]} hospitalId="h-1" />); });
     expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
   });
 });
