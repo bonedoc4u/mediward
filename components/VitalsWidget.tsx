@@ -7,6 +7,7 @@ import { calculateNEWS2 } from '../utils/calculations';
 import { toast } from '../utils/toast';
 import { logAuditEvent } from '../services/auditLog';
 import { showCriticalAlert } from '../services/pushNotifications';
+import { nowLocalMinute } from '../utils/dates';
 
 interface Props {
   vitals: VitalSigns[];
@@ -26,7 +27,7 @@ function alertClass(flag: boolean) {
 }
 
 const EMPTY: Omit<VitalSigns, 'id'> = {
-  timestamp: new Date().toISOString().slice(0, 16),
+  timestamp: nowLocalMinute(),
   bpSystolic: undefined, bpDiastolic: undefined,
   heartRate: undefined, temperature: undefined,
   spo2: undefined, respiratoryRate: undefined,
@@ -301,12 +302,12 @@ const VitalsWidget: React.FC<Props> = ({ vitals, onAdd, patientIpNo }) => {
   const [showForm, setShowForm]   = useState(false);
   const [showAll, setShowAll]     = useState(false);
   const [viewMode, setViewMode]   = useState<'table' | 'chart'>('table');
-  const [form, setForm]           = useState<Omit<VitalSigns, 'id'>>({ ...EMPTY, timestamp: new Date().toISOString().slice(0, 16) });
+  const [form, setForm]           = useState<Omit<VitalSigns, 'id'>>({ ...EMPTY, timestamp: nowLocalMinute() });
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving]       = useState(false);
 
   const openForm = () => {
-    setForm({ ...EMPTY, timestamp: new Date().toISOString().slice(0, 16) });
+    setForm({ ...EMPTY, timestamp: nowLocalMinute() });
     setSaveError(null);
     setShowForm(true);
   };
@@ -315,6 +316,8 @@ const VitalsWidget: React.FC<Props> = ({ vitals, onAdd, patientIpNo }) => {
   const visible = showAll ? vitals : vitals.slice(0, 3);
 
   const set = (key: keyof typeof form, val: string) => {
+    // Not a number: parseFloat would keep only the year.
+    if (key === 'timestamp') { setForm(f => ({ ...f, timestamp: val })); return; }
     const num = parseFloat(val);
     setForm(f => ({ ...f, [key]: val === '' ? undefined : isNaN(num) ? val : num }));
   };
@@ -328,6 +331,7 @@ const VitalsWidget: React.FC<Props> = ({ vitals, onAdd, patientIpNo }) => {
     setSaveError(null);
     setSaving(true);
     try {
+      if (!form.timestamp) throw new Error('Enter the date and time.');
       const news2 = calculateNEWS2({
         respiratoryRate: form.respiratoryRate,
         spO2: form.spo2,
@@ -336,7 +340,7 @@ const VitalsWidget: React.FC<Props> = ({ vitals, onAdd, patientIpNo }) => {
         heartRate: form.heartRate,
       });
       const news2Score = news2?.total;
-      await onAdd({ ...form, recordedBy: user?.name ?? 'Nurse', news2Score });
+      await onAdd({ ...form, timestamp: new Date(form.timestamp).toISOString(), recordedBy: user?.name ?? 'Nurse', news2Score });
 
       if (showNews2 && news2Score !== undefined && news2Score >= 7) {
         toast.error(`⚠️ CRITICAL: NEWS2 Score is ${news2Score}! Immediate escalation required.`);
@@ -360,7 +364,7 @@ const VitalsWidget: React.FC<Props> = ({ vitals, onAdd, patientIpNo }) => {
         );
       }
 
-      setForm({ ...EMPTY, timestamp: new Date().toISOString().slice(0, 16) });
+      setForm({ ...EMPTY, timestamp: nowLocalMinute() });
       setShowForm(false);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Failed to save vitals. Please try again.');

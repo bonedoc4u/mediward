@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useApp, useConfig } from '../contexts/AppContext';
-import { Patient, PatientStatus, DischargeSummary as DS, DamaSummary, DeathSummary } from '../types';
+import { Patient, PatientStatus, DischargeSummary as DS, DamaSummary } from '../types';
 import { jsPDF } from 'jspdf';
 import {
   ArrowLeft, FileDown, Save, Search, FileText,
@@ -8,7 +8,8 @@ import {
 } from 'lucide-react';
 import BottomSheetPicker from './ui/BottomSheetPicker';
 import FullListNotice from './discharge/FullListNotice';
-import { todayYmd } from '../utils/dates';
+import { nowLocalMinute, todayYmd } from '../utils/dates';
+import DeathForm from '../src/features/discharge/DeathForm';
 import { useReturnToBed } from '../src/features/beds/useReturnToBed';
 import AllergyStatus from '../src/features/patient/AllergyStatus';
 import { allergyPrintText } from '../src/features/patient/allergyPrint';
@@ -535,7 +536,7 @@ const MedicationPicker: React.FC<{
 
 // ─── DAMA Form ───────────────────────────────────────────────────────────────
 const DEFAULT_DAMA = (p: Patient): DamaSummary => ({
-  dateTime: new Date().toISOString().slice(0, 16),
+  dateTime: nowLocalMinute(),
   clinicalCondition: `${p.name} (${p.age}y/${p.gender}), admitted ${p.doa} with ${p.diagnosis}. Current status: ${p.patientStatus}.`,
   patientReason: '',
   risksExplained: 'The risks of leaving against medical advice, including deterioration, complications, and potential mortality, were explained to the patient/relative in their preferred language.',
@@ -606,134 +607,6 @@ const DamaFormComponent: React.FC<{ patient: Patient; onUpdate: (p: Patient, opt
         <button onClick={handleSave} className={`flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg transition-colors ${saved ? 'bg-vital-normal-surface text-vital-normal-fg hover:opacity-90' : 'bg-vital-warning-surface text-vital-warning-fg hover:opacity-90'}`}>
           {saved ? <CheckCircle className="w-4 h-4" /> : <Save className="w-4 h-4" />}
           {saved ? 'Saved!' : 'Save DAMA Record'}
-        </button>
-      </div>
-    </div>
-  );
-};
-
-// ─── Death Summary Form ───────────────────────────────────────────────────────
-const DEFAULT_DEATH = (p: Patient): DeathSummary => ({
-  dateTimeOfDeath: new Date().toISOString().slice(0, 16),
-  immediateCause: '',
-  antecedentCause: p.diagnosis,
-  underlyingCause: p.comorbidities.join(', '),
-  otherConditions: '',
-  clinicalCourse: `${p.name} (${p.age}y/${p.gender}) was admitted on ${p.doa} with ${p.diagnosis}. ${p.procedure ? `Underwent ${p.procedure}${p.dos ? ` on ${p.dos}` : ''}.` : 'Managed conservatively.'}`,
-  unnaturalDeath: false,
-  policeIntimated: false,
-  postMortemDone: false,
-  certificateNo: '',
-  attendingDoctor: '',
-  residentDoctor: '',
-});
-
-const DeathFormComponent: React.FC<{ patient: Patient; onUpdate: (p: Patient, opts?: { startedFrom?: Patient }) => void }> = ({ patient, onUpdate }) => {
-  const [form, setForm] = useState<DeathSummary>(patient.deathSummary ?? DEFAULT_DEATH(patient));
-  const [saved, setSaved] = useState(false);
-  const upd = <K extends keyof DeathSummary>(k: K, v: DeathSummary[K]) => { setForm(f => ({ ...f, [k]: v })); setSaved(false); };
-  const startedFrom = useRef(patient);
-  const handleSave = () => {
-    const next = { ...patient, deathSummary: form, patientStatus: PatientStatus.Discharged, dod: form.dateTimeOfDeath.split('T')[0] };
-    onUpdate(next, { startedFrom: startedFrom.current });
-    startedFrom.current = next;
-    setSaved(true);
-  };
-  return (
-    <div className="space-y-4">
-      {/*
-        Death Summary banner — JUDGMENT CALL, left hardcoded (bg-slate-800 + text-white +
-        text-slate-300), not tokenized. Not a mechanical mapping-table lookup; documented
-        here + commit message + task-7-report.md.
-
-        Confirmed by reading (not assumed): unlike the DAMA banner above (which is a real
-        vital-warning case), this banner deliberately does NOT use red or amber. Death is a
-        completed, factual event to be documented, not a warning to act on or a danger to
-        flag — so it uses the same restrained "dark, solemn, non-clinical-color" treatment
-        the app already uses for identity/hero chrome elsewhere, per the mapping table's own
-        carve-out for bg-slate-700/800/900 as a deliberate dark block ("leave it hardcoded
-        and note why").
-
-        Two token-only options were considered and rejected, same reasoning as the verified
-        Patient Header precedent (RoundMode.tsx line ~553-577, RadiologyComparator.tsx line
-        ~540-568, both read and confirmed):
-          1. bg-surface-card — in LIGHT mode surface-card is WHITE, which would erase this
-             banner into the identical white of the card directly below it, losing the
-             visual separation that signals "this sub-form carries extra gravity" — a real
-             visual regression, not a mere color-space conversion.
-          2. bg-accent — would recolor a deliberately-neutral/solemn banner as the app's
-             upbeat brand teal, which is the wrong semantic (this isn't a primary action).
-        This is safe (not the illegibility bug this whole plan warns about): text-white/
-        text-slate-300 paired with a hardcoded raw dark color can never flip to
-        white-on-white the way bg-ink + text-white would.
-      */}
-      <div className="bg-slate-800 rounded-xl p-4">
-        <h2 className="font-bold text-white text-sm mb-1">Death Summary</h2>
-        <p className="text-xs text-slate-300">Complete all fields. This document supports the medical death certificate.</p>
-      </div>
-      <div className="bg-surface-card rounded-xl border border-line p-5 space-y-4">
-        <div>
-          <label className="text-[11px] font-bold uppercase tracking-widest text-ink-muted">Date & Time of Death</label>
-          {/* JUDGMENT CALL: focus:ring-slate-400 (here and every other field in this form)
-              -> ring-ink-muted, not ring-accent and not border-line. Not a literal
-              mapping-table row (rings aren't tabled). Reasoning: this form's fields
-              deliberately don't use the app's teal accent ring or the DAMA form's amber
-              ring — consistent with the Death banner's own deliberate avoidance of both
-              colors above. border-line was rejected as the "obvious" structural mapping
-              because its value (#dce4e4) is tuned for subtle dividers and would render a
-              barely-visible focus ring — a real accessibility regression for keyboard
-              navigation. ink-muted is a stronger neutral, visible in both themes, and
-              keeps the same "neutral, non-branded" distinction intentional here. */}
-          <input type="datetime-local" value={form.dateTimeOfDeath} onChange={e => upd('dateTimeOfDeath', e.target.value)} className="w-full mt-1 text-sm border border-line rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-ink-muted" />
-        </div>
-        <div className="bg-surface-sunken rounded-lg p-3 space-y-3">
-          <p className="text-[11px] font-bold uppercase tracking-widest text-ink-muted">Cause of Death (Certificate Format)</p>
-          {([['immediateCause','Ia — Immediate cause','e.g. Septic shock'],['antecedentCause','Ib — Antecedent cause','e.g. Postoperative wound infection'],['underlyingCause','Ic — Underlying cause (underlying disease)','e.g. Carcinoma colon'],['otherConditions','II — Other significant conditions','e.g. Hypertension, DM']] as [keyof DeathSummary, string, string][]).map(([key, label, ph]) => (
-            <div key={key}>
-              <label className="text-xs text-ink-muted mb-0.5 block">{label}</label>
-              <input type="text" placeholder={ph} value={form[key] as string} onChange={e => upd(key, e.target.value as DeathSummary[typeof key])} className="w-full text-sm border border-line rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-ink-muted" />
-            </div>
-          ))}
-        </div>
-        <div>
-          <label className="text-[11px] font-bold uppercase tracking-widest text-ink-muted">Clinical Course Summary</label>
-          <textarea rows={4} value={form.clinicalCourse} onChange={e => upd('clinicalCourse', e.target.value)} className="w-full mt-1 text-sm border border-line rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-ink-muted resize-none" />
-        </div>
-        <div className="space-y-2">
-          {([['unnaturalDeath','Unnatural / Suspicious death'],['policeIntimated','Police / Medico-legal intimation given'],['postMortemDone','Post-mortem performed / requested']] as [keyof DeathSummary, string][]).map(([key, label]) => (
-            <label key={key} className="flex items-center gap-3 cursor-pointer">
-              {/* accent-slate-700 -> accent-ink-muted, same "deliberately neutral, not
-                  branded/clinical" reasoning as the ring-ink-muted judgment call above,
-                  applied to the native checkbox tint. */}
-              <input type="checkbox" checked={form[key] as boolean} onChange={e => upd(key, e.target.checked as DeathSummary[typeof key])} className="w-4 h-4 accent-ink-muted" />
-              <span className="text-sm text-ink">{label}</span>
-            </label>
-          ))}
-        </div>
-        <div>
-          <label className="text-[11px] font-bold uppercase tracking-widest text-ink-muted">Death Certificate No.</label>
-          <input type="text" value={form.certificateNo} onChange={e => upd('certificateNo', e.target.value)} className="w-full mt-1 text-sm border border-line rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-ink-muted" />
-        </div>
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="text-[11px] font-bold uppercase tracking-widest text-ink-muted">Attending Doctor</label>
-            <input type="text" value={form.attendingDoctor} onChange={e => upd('attendingDoctor', e.target.value)} placeholder="Dr. ..." className="w-full mt-1 text-sm border border-line rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-ink-muted" />
-          </div>
-          <div>
-            <label className="text-[11px] font-bold uppercase tracking-widest text-ink-muted">Resident Doctor</label>
-            <input type="text" value={form.residentDoctor} onChange={e => upd('residentDoctor', e.target.value)} placeholder="Dr. ..." className="w-full mt-1 text-sm border border-line rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-ink-muted" />
-          </div>
-        </div>
-        {/* Same solid-fill contrast fix as the DAMA Save button above for the "saved"
-            (green) state. The "unsaved" state here is plain bg-slate-800 (non-clinical,
-            the app's default dark CTA button, same as everywhere else in this file) ->
-            bg-accent/accent-pressed + text-white, the established safe pairing
-            (OTListManagement.tsx's Export PDF conversion, task-5-report.md: "bg-ink flips
-            to a near-white value in dark mode ... bg-accent/accent-pressed is guaranteed
-            dark in both themes and is the standard safe pairing with text-white"). */}
-        <button onClick={handleSave} className={`flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-lg transition-colors ${saved ? 'bg-vital-normal-surface text-vital-normal-fg hover:opacity-90' : 'bg-accent hover:bg-accent-pressed text-white'}`}>
-          {saved ? <CheckCircle className="w-4 h-4" /> : <Save className="w-4 h-4" />}
-          {saved ? 'Saved!' : 'Save Death Summary'}
         </button>
       </div>
     </div>
@@ -1051,7 +924,7 @@ const DischargeForm: React.FC<{
       {docMode === 'dama' && <DamaFormComponent patient={patient} onUpdate={onUpdate} />}
 
       {/* Death Summary template */}
-      {docMode === 'death' && <DeathFormComponent patient={patient} onUpdate={onUpdate} />}
+      {docMode === 'death' && <DeathForm patient={patient} onUpdate={onUpdate} />}
 
       {/* Discharged badge */}
       {docMode === 'discharge' && patient.patientStatus === PatientStatus.Discharged && patient.dod && (

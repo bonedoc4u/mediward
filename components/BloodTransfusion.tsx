@@ -13,12 +13,11 @@ import {
   deleteBloodTransfusion,
 } from '../services/bloodTransfusionService';
 import { toast } from '../utils/toast';
+import { todayYmd } from '../utils/dates';
 
 const BLOOD_PRODUCTS = ['Packed Red Cells (PRC)', 'Whole Blood', 'Fresh Frozen Plasma (FFP)', 'Platelets', 'Cryoprecipitate'];
 const BLOOD_GROUPS = ['A+', 'A−', 'B+', 'B−', 'AB+', 'AB−', 'O+', 'O−'];
 const REACTIONS = ['None', 'Fever / Chills', 'Urticaria', 'Haemolytic Reaction', 'TACO', 'TRALI', 'Anaphylaxis'];
-
-const today = () => new Date().toISOString().slice(0, 10);
 
 interface Props {
   patientIpNo: string;
@@ -32,7 +31,7 @@ const BloodTransfusion: React.FC<Props> = ({ patientIpNo }) => {
   const [saving, setSaving] = useState(false);
 
   const [form, setForm] = useState({
-    transfusionDate: today(),
+    transfusionDate: todayYmd(),
     bloodProduct:    BLOOD_PRODUCTS[0],
     bloodGroup:      '',
     units:           '1',
@@ -71,7 +70,7 @@ const BloodTransfusion: React.FC<Props> = ({ patientIpNo }) => {
       setForm(f => ({
         ...f,
         bagNo: '', startedAt: '', completedAt: '', reaction: 'None', notes: '',
-        transfusionDate: today(),
+        transfusionDate: todayYmd(),
       }));
       setShowAdd(false);
       toast.success('Transfusion record added');

@@ -9,13 +9,12 @@ import { useAuth } from '../contexts/AppContext';
 import { WoundCareRecord } from '../types';
 import { fetchWoundCare, addWoundCare, deleteWoundCare } from '../services/woundCareService';
 import { toast } from '../utils/toast';
+import { todayYmd } from '../utils/dates';
 
 const WOUND_TYPES = ['Surgical', 'Traumatic', 'Pressure Ulcer', 'Diabetic Foot', 'Venous Ulcer', 'Burns', 'Other'];
 const WOUND_CONDITIONS = ['Clean / Healing', 'Granulating', 'Sloughy', 'Infected', 'Necrotic', 'Dehisced'];
 const DRESSING_TYPES = ['Dry Sterile', 'Saline Gauze', 'Vaseline Gauze', 'Betadine Pack', 'Alginate', 'Foam Dressing', 'Hydrocolloid', 'Negative Pressure (NPWT)', 'Crepe Bandage'];
 const EXUDATE_LEVELS = ['None', 'Minimal', 'Moderate', 'Heavy', 'Purulent'];
-
-const today = () => new Date().toISOString().slice(0, 10);
 
 interface Props {
   patientIpNo: string;
@@ -29,7 +28,7 @@ const WoundCare: React.FC<Props> = ({ patientIpNo }) => {
   const [saving, setSaving] = useState(false);
 
   const [form, setForm] = useState({
-    careDate:          today(),
+    careDate:          todayYmd(),
     woundSite:         '',
     woundType:         WOUND_TYPES[0],
     woundCondition:    WOUND_CONDITIONS[0],
@@ -66,7 +65,7 @@ const WoundCare: React.FC<Props> = ({ patientIpNo }) => {
         recordedBy:       user?.name ?? user?.email,
       });
       setRecords(prev => [created, ...prev]);
-      setForm(f => ({ ...f, woundSite: '', woundMeasurement: '', notes: '', nextDressingDate: '', careDate: today() }));
+      setForm(f => ({ ...f, woundSite: '', woundMeasurement: '', notes: '', nextDressingDate: '', careDate: todayYmd() }));
       setShowAdd(false);
       toast.success('Wound care record added');
     } catch {
