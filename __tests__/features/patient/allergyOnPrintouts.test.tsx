@@ -40,7 +40,7 @@ import PacPanel from '../../../src/features/pac/PacPanel';
 import ReferralLetter from '../../../components/ReferralLetter';
 import DailyRounds from '../../../components/DailyRounds';
 import { exportWardListPDF } from '../../../utils/exportWardList';
-import { buildShiftSnapshot, exportShiftHandoverPDF } from '../../../utils/shiftHandover';
+import { exportShiftHandoverPDF } from '../../../utils/shiftHandover';
 
 const TODAY = '2026-12-23';
 const patient = (over: Partial<Patient> = {}): Patient => ({
@@ -84,7 +84,7 @@ describe.each(ANSWERS)('"%s"', (words, over) => {
     expect(h.table.mock.calls[0][1].body[0][1]).toContain(words);
     expect(h.table.mock.calls[0][1].rowPageBreak).toBe('avoid'); // a row is never split over two pages
     h.printed.length = 0;
-    await exportShiftHandoverPDF(buildShiftSnapshot([p], TODAY), TODAY);
+    await exportShiftHandoverPDF([p], TODAY);
     expect(lines()).toContain(words);
   });
 
@@ -102,9 +102,9 @@ describe.each(ANSWERS)('"%s"', (words, over) => {
 it('a long shift handover goes on to more pages, never off the bottom or over the footer', async () => {
   const many = Array.from({ length: 60 }, (_, i) =>
     patient({ ipNo: `T${i}`, name: `Patient ${i}`, plannedDos: TODAY, drugAllergies: ['Penicillin'] }));
-  await exportShiftHandoverPDF(buildShiftSnapshot(many, TODAY), TODAY);
+  await exportShiftHandoverPDF(many, TODAY);
   const body = h.printed.filter(p => !p.s.startsWith('MediWard'));
   expect(Math.max(...body.map(p => p.y))).toBeLessThanOrEqual(297 - 18);
-  many.forEach(p => expect(body.filter(l => l.s.includes(`${p.name}  Bed`))).toHaveLength(2)); // surgeries and PAC pending
+  many.forEach(p => expect(body.filter(l => l.s.includes(`IP ${p.ipNo}`) && l.s.endsWith(`IP ${p.ipNo}`))).toHaveLength(1));
   expect(h.printed.filter(p => p.s.startsWith('MediWard'))).toHaveLength(Math.max(...body.map(p => p.page)));
 });

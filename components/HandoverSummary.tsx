@@ -87,7 +87,7 @@ const HandoverSummary: React.FC<Props> = ({
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => exportShiftHandoverPDF(data, today)}
+            onClick={() => exportShiftHandoverPDF(patients, today)}
             className="flex items-center gap-2 px-3 py-2 bg-surface-card hover:bg-surface text-ink text-sm font-semibold rounded-control transition-colors shadow-sm border border-line"
             title="Download shift handover as PDF"
           >

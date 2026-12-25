@@ -4,9 +4,9 @@
  * Shared by the snapshot tiles (desktop and phone) and the dashboard's phone
  * "⋯" menu, so both export exactly the same report.
  */
-import { Patient } from '../types';
+import { PatientStatus, type Patient } from '../types';
 import { isAwaitingPac } from './calculations';
-import { allergyPrintText } from '../src/features/patient/allergyPrint';
+import { handoverEntry, handoverOrder, isPacUnfitOrReview, placeOf } from '../src/features/handover/handoverEntry';
 
 /** Post-op day from the surgery date (dos), 1-based: the day of surgery is POD 1.
  *  Undefined if there was no surgery yet or it is in the future. */
@@ -33,80 +33,84 @@ export function buildShiftSnapshot(patients: readonly Patient[], today: string):
   };
 }
 
-export async function exportShiftHandoverPDF(data: ShiftSnapshot, today: string): Promise<void> {
+/** The PDF: a short overview, then every current patient in `patients`. */
+export async function exportShiftHandoverPDF(patients: readonly Patient[], today: string): Promise<void> {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF();
-  const dateStr = new Date().toLocaleDateString('en-IN', {
-    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-  });
-  const timeStr = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+  const now = new Date();
+  const dateStr = now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+  const { onWard, wentHome } = handoverOrder(patients);
+  const snapshot = buildShiftSnapshot(onWard, today);
 
-  // Header
-  doc.setFontSize(20);
-  doc.setFont('helvetica', 'bold');
-  doc.text('Ward Shift Handover Report', 20, 22);
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(100);
-  doc.text(`Generated: ${dateStr} at ${timeStr}`, 20, 30);
-  doc.setTextColor(0);
-  doc.line(20, 34, 190, 34);
-
-  let y = 42;
-  const bottom = doc.internal.pageSize.getHeight() - 18; // clear of the footer
-  const room = (needed: number) => {
-    if (y + needed > bottom) { doc.addPage(); y = 20; }
-  };
-  const section = (title: string, count: number) => {
-    room(20); // keep a heading with its first patient
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(13);
-    doc.text(`${title} (${count})`, 20, y);
-    y += 7;
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10);
-  };
-  const row = (text: string) => {
-    const lines: string[] = doc.splitTextToSize(`• ${text}`, 164);
-    room(lines.length * 5 + 1);
-    doc.text(lines, 26, y);
-    y += lines.length * 5 + 1;
-  };
-  const patientRow = (p: Patient, detail: string) =>
-    row(`${p.name}  Bed ${p.bed}  —  ${detail}\n   ${allergyPrintText(p)}`);
-  const gap = () => { y += 4; };
-
-  section("Today's Surgeries", data.surgeryToday.length);
-  if (data.surgeryToday.length === 0) { row('None scheduled'); }
-  else { data.surgeryToday.forEach(p => patientRow(p, p.procedure ?? p.diagnosis)); }
-  gap();
-
-  section('POD 0–1 Watch', data.pod01.length);
-  if (data.pod01.length === 0) { row('None'); }
-  else { data.pod01.forEach(p => patientRow(p, `POD ${p.pod ?? '?'}`)); }
-  gap();
-
-  section('PAC Pending', data.pacPending.length);
-  if (data.pacPending.length === 0) { row('All patients cleared'); }
-  else { data.pacPending.forEach(p => patientRow(p, `Admitted ${p.doa}`)); }
-  gap();
-
-  section('Overdue Orders', data.overdueTodos.length);
-  if (data.overdueTodos.length === 0) { row('No pending orders'); }
-  else {
-    data.overdueTodos.forEach(p => {
-      const pending = p.todos.filter(t => !t.isDone).length;
-      patientRow(p, `${pending} pending order${pending > 1 ? 's' : ''}`);
-    });
-  }
-
-  // Footer
   const pageH = doc.internal.pageSize.getHeight();
-  doc.setFontSize(8);
+  const top = 20;
+  const bottom = pageH - 18; // clear of the footer
+  const LINE = 4.6;
+  let y = 22;
+  const room = (needed: number) => {
+    if (y + needed > bottom) { doc.addPage(); y = top; }
+  };
+  const font = (size: number, style: 'bold' | 'normal' = 'normal') => {
+    doc.setFont('helvetica', style);
+    doc.setFontSize(size);
+  };
+  const wrap = (text: string, width: number): string[] => doc.splitTextToSize(text, width);
+  /** Line by line, so a very long note goes on to the next page. */
+  const print = (lines: string[], x: number) => lines.forEach(line => { room(LINE); doc.text(line, x, y); y += LINE; });
+
+  font(18, 'bold');
+  doc.text('Ward Shift Handover Report', 20, y);
+  y += 8;
+  font(10);
+  print([
+    `Generated: ${dateStr} at ${timeStr}`,
+    `Patients listed: ${onWard.length + wentHome.length}  (on the ward: ${onWard.length}, went home for now: ${wentHome.length})`,
+    'Only the patients that the person who made this list can see in the app.',
+  ], 20);
+  doc.line(20, y - 1, 190, y - 1);
+  y += 5;
+
+  const overview = (title: string, list: Patient[], none: string) =>
+    print(wrap(`${title} (${list.length}): ${list.length ? list.map(placeOf).join(', ') : none}`, 170), 20);
+  overview('Critical', onWard.filter(p => p.patientStatus === PatientStatus.Critical), 'None');
+  overview("Today's surgeries", snapshot.surgeryToday, 'None scheduled');
+  overview('POD 0-1 watch', snapshot.pod01, 'None');
+  overview('PAC pending', snapshot.pacPending, 'None pending');
+  overview('PAC Unfit or Review', onWard.filter(isPacUnfitOrReview), 'None');
+  overview('With open orders', snapshot.overdueTodos, 'None');
+
+  const section = (title: string, list: Patient[]) => {
+    y += 5;
+    room(40); // keep the title with its first patient
+    font(13, 'bold');
+    doc.text(`${title} (${list.length})`, 20, y);
+    y += 7;
+    list.forEach((p, i) => {
+      const { heading, lines } = handoverEntry(p, today);
+      font(10, 'bold');
+      const head = wrap(`${i + 1}.  ${heading}`, 170);
+      font(9.5);
+      const body = lines.flatMap(line => wrap(line, 162));
+      // One patient stays on one page, unless a note is longer than a page.
+      room(Math.min((head.length + body.length) * LINE, bottom - top));
+      font(10, 'bold');
+      print(head, 20);
+      font(9.5);
+      print(body, 28);
+      y += 3;
+    });
+    if (list.length === 0) { font(10); print(['None'], 20); }
+  };
+  section('On the ward', onWard);
+  if (wentHome.length > 0) section('Went home for now', wentHome);
+
   doc.setTextColor(150);
-  for (let page = 1; page <= doc.getNumberOfPages(); page++) {
+  font(8);
+  const pages = doc.getNumberOfPages();
+  for (let page = 1; page <= pages; page++) {
     doc.setPage(page);
-    doc.text('MediWard — Confidential clinical document. Not for public distribution.', 20, pageH - 10);
+    doc.text(`MediWard — Confidential clinical document. Not for public distribution.  Page ${page} of ${pages}`, 20, pageH - 10);
   }
 
   doc.save(`shift-handover-${today}.pdf`);
