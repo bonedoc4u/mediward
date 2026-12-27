@@ -32,6 +32,7 @@ async function scan(page: Page, choice?: RegExp) {
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Scan Slip' }).click();
   if (choice) await page.getByRole('dialog', { name: 'Same patient?' }).getByRole('button', { name: choice }).click();
+  await page.getByRole('button', { name: /^Yes, they agreed/ }).click();
   await (await chooser).setFiles(PHOTO);
 }
 
@@ -93,4 +94,21 @@ test('a scan answered after its form was closed does not reach the patient being
   await answered;
   await page.waitForTimeout(500); // time for a wrong answer to land
   await expect(fieldAfterLabel(page, 'IP Number')).toHaveValue('TEST-E2E-003');
+});
+
+test('No to the photo: nothing is sent, and the details are typed by hand (SEC-108)', async ({ page }) => {
+  const sent: string[] = [];
+  page.on('request', r => { if (r.url().includes('parse-admission-slip')) sent.push(r.method()); });
+  await fakeReader(page, []);
+  await openAdmission(page);
+  await page.getByRole('button', { name: 'Scan Slip' }).click();
+  const question = page.getByRole('dialog', { name: 'Does the patient agree?' });
+  await expect(question).toContainText('Anthropic, an outside AI company');
+  await page.keyboard.press('Enter'); // a stray Enter answers nothing
+  await expect(question).toBeVisible();
+  await question.getByRole('button', { name: /^No, type it in/ }).click();
+  await expect(question).toBeHidden();
+  await fieldAfterLabel(page, 'IP Number').fill('70003');
+  await expect(fieldAfterLabel(page, 'IP Number')).toHaveValue('70003');
+  expect(sent).toEqual([]);
 });

@@ -40,9 +40,15 @@ const type = (label: RegExp, value: string) => act(() => { fireEvent.change(fiel
 const click = (name: RegExp) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
 const settle = () => act(async () => { await new Promise(r => setTimeout(r, 60)); });
 const fileInput = () => document.querySelector<HTMLInputElement>('input[type=file]')!;
-const photo = async () => {
+const pick = async () => {
   act(() => { fireEvent.change(fileInput(), { target: { files: [new File(['x'], 'slip.jpg', { type: 'image/jpeg' })] } }); });
   await settle();
+};
+/** Answers the consent question (SEC-108), then picks a photo. */
+const photo = async () => {
+  if (!screen.queryByRole('dialog', { name: 'Does the patient agree?' })) await click(/scan slip/i);
+  await click(/^Yes, they agreed/);
+  await pick();
 };
 
 beforeEach(() => {
@@ -151,8 +157,8 @@ describe('A second slip while admitting', () => {
   it('same patient: the procedure and allergy answer stay', async () => {
     await firstPatient();
     await click(/scan slip/i);
-    await click(/^Same patient/);
-    await photo();
+    await click(/^Same patient/); // agreed before the first slip: not asked again
+    await pick();
     expect(field(/Bed No/).value).toBe('7');
     await lastStep();
     expect(field(/^Procedure$/).value).toBe('Fake procedure of First');
@@ -163,6 +169,7 @@ describe('A second slip while admitting', () => {
     await firstPatient();
     await click(/scan slip/i);
     await click(/^Different patient/);
+    await click(/^Yes, they agreed/);
     expect(field(/^Procedure$/).value).toBe('Fake procedure of First');
     await click(/scan slip/i);
     await click(/^Cancel/);

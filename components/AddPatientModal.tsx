@@ -6,7 +6,7 @@ import { holdsBed, isSameBed, parseBed } from '../src/features/beds/bed';
 import { useBedCheck } from '../src/features/beds/useBedCheck';
 import { X, Save, UserPlus, Pencil, Loader2, ScanLine, Settings2, AlertTriangle } from 'lucide-react';
 import BottomSheetPicker from './ui/BottomSheetPicker';
-import PatientConsentModal, { CONSENT_VERSION } from './PatientConsentModal';
+import PatientConsentModal, { consentVersion } from './PatientConsentModal';
 import { useComorbidityPresets } from '../hooks/useComorbidityPresets';
 import PresetEditor from './admission/PresetEditor';
 import { validateName, validateDiagnosis, validateMobile } from '../utils/patientValidation';
@@ -285,8 +285,11 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
   const startAgain = () => {
     setFormData(prev => blankAdmission({ ward: prev.ward, unit: prev.unit, doa: defaultDoa, source: defaultAdmissionSource }));
     setAllergy(UNANSWERED);
+    setSelectedComorbidities([]);
     setCustomComorbidity('');
     consentRef.current = null;
+    setStepError(null);
+    setStepRaw(1);
   };
 
   const {
@@ -297,6 +300,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
     record: initialData ?? null,
     comorbidityMap,
     holds: () => patientInForm(formData, selectedComorbidities, customComorbidity, allergy),
+    agreed: () => !!formData.slipPhotoAgreed,
     onDifferentPatient: startAgain,
     onStart: () => {
       // Blank everything a slip can fill, so stale data from a previous scan
@@ -305,7 +309,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
         ...prev,
         ipNo: '', name: '', age: '', gender: Gender.Male,
         mobile: '', diagnosis: '', modeOfInjury: '',
-        doa: defaultDoa ?? todayYmd(),
+        doa: defaultDoa ?? todayYmd(), slipPhotoAgreed: true,
       }));
       setSelectedComorbidities([]);
       setCustomComorbidity('');
@@ -556,7 +560,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
       labResults: [],
       todos: [],
       consentGivenAt,
-      consentVersion: CONSENT_VERSION,
+      consentVersion: consentVersion(!!formData.slipPhotoAgreed),
     };
     const result = await onSave(patientData);
     if (result?.status === 'taken' || result?.status === 'refused') {
@@ -1165,6 +1169,7 @@ const AddPatientModal: React.FC<Props> = ({ isOpen, onClose, onSave, initialData
     {showConsent && (
       <PatientConsentModal
         patientName={formData.name}
+        slipPhotoAgreed={!!formData.slipPhotoAgreed}
         onAccept={handleConsentAccepted}
         onCancel={() => { setShowConsent(false); setIsSubmitting(false); }}
       />

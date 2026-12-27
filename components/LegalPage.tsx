@@ -70,9 +70,12 @@ const LegalPage: React.FC<Props> = ({ type, onBack }) => {
                 Your data is securely stored on enterprise-grade cloud infrastructure (Supabase AWS/GCP regions in Mumbai, India). Data is encrypted at rest using AES-256 and in transit using TLS 1.2+. Access to the data is strictly governed by Row-Level Security (RLS) policies, ensuring users can only access data belonging to their authorized hospital workspace.
               </p>
 
-              <h2>5. Generative AI Disclaimer</h2>
+              <h2>5. Outside AI Companies</h2>
               <p>
-                Certain features of MediWard may utilize third-party AI models (e.g., Google Gemini) to generate clinical insights or summarize text. Any PHI sent to these APIs is stripped of direct identifiers where possible. By using the AI assistant, you acknowledge that AI-generated insights are for reference only and must be independently verified by a qualified medical professional before clinical application.
+                <strong>Admission slip photos (Anthropic):</strong> When staff use "Scan Slip", the whole photo of the slip is sent to Anthropic, an outside AI company, which reads it to fill in the admission form. The photo is <strong>not</strong> stripped of identifiers: it shows whatever is on the slip, such as the name, IP number, phone number, address and diagnosis. It may be handled outside India. Staff are asked to confirm that the patient or guardian agreed before each patient's photo is sent. A patient who does not agree is admitted in the same way, with the details typed by hand.
+              </p>
+              <p>
+                <strong>Clinical Assistant (Google Gemini):</strong> When this assistant is switched on, it sends text to Google Gemini to generate clinical insights or summaries. PHI in that text is stripped of direct identifiers where possible. By using the AI assistant, you acknowledge that AI-generated insights are for reference only and must be independently verified by a qualified medical professional before clinical application.
               </p>
 
               <h2>6. User Rights (DPDP Compliance)</h2>
