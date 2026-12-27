@@ -9,6 +9,8 @@ export interface AdmitFormState {
   diagnosis: string; modeOfInjury: string; doa: string; procedure: string; dos: string;
   pacStatus: PacStatus; patientStatus: PatientStatus;
   admissionSource: AdmissionSource | '';
+  /** The patient agreed to have a slip photo read by an outside company, and one was taken. */
+  slipPhotoAgreed?: boolean;
 }
 
 export const blankAdmission = ({ ward, unit, doa, source }: {

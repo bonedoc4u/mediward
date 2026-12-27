@@ -4,13 +4,16 @@
  * A reading belongs to the form it was started in: once that form is closed
  * the answer is dropped, however late it comes. Never while editing: a slip
  * replaces the IP number, and that decides whose record is saved (CLIN-309).
+ * No photo leaves before the patient or guardian agreed to it (SEC-108).
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { supabase } from '../../../lib/supabase';
 import type { Patient } from '../../../types';
 import type { AdmitFormState } from './admitForm';
+import PhotoConsentDialog from './PhotoConsentDialog';
 import SamePatientDialog from './SamePatientDialog';
+import { scanErrorText } from './scanErrorText';
 import { slipFields, type SlipReading } from './slipFields';
 import { compressImageBase64, readAsBase64 } from './slipImage';
 
@@ -23,7 +26,9 @@ interface Options {
   holds: () => string | null;
   /** Clears what belongs to the patient before. */
   onDifferentPatient: () => void;
-  /** A photo is on its way to be read. */
+  /** The patient in the form already agreed to have a slip photo read. */
+  agreed: () => boolean;
+  /** A photo is on its way to be read, with the patient's agreement. */
   onStart: () => void;
   onRead: (fields: Partial<AdmitFormState>, comorbidities: string[]) => void;
 }
@@ -33,19 +38,21 @@ const NOTHING_READ = {
   mobileConflict: null as string | null, unrecognised: [] as string[],
 };
 
-export function useSlipScan({ isOpen, record, comorbidityMap, holds, onDifferentPatient, onStart, onRead }: Options) {
+export function useSlipScan({ isOpen, record, comorbidityMap, holds, agreed, onDifferentPatient, onStart, onRead }: Options) {
   const scanInputRef = useRef<HTMLInputElement>(null);
   const [scanLoading, setScanLoading] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   // What the scan set for each field: the badge shows while the value matches.
   const [read, setRead] = useState(NOTHING_READ);
   const [showOcrBanner, setShowOcrBanner] = useState(false);
-  const [askAbout, setAskAbout] = useState<string | null>(null);
+  const [question, setQuestion] = useState<{ samePatient: string } | 'consent' | null>(null);
 
   // Changes whenever the form opens, closes or starts another scan.
   const turn = useRef(0);
   // Acted on only when a photo arrives, so a cancelled camera clears nothing.
   const differentPatient = useRef(false);
+  // The next photo may be sent. Without this nothing leaves, whichever way it came.
+  const maySend = useRef(false);
 
   const forget = () => {
     setScanError(null);
@@ -56,12 +63,15 @@ export function useSlipScan({ isOpen, record, comorbidityMap, holds, onDifferent
   useEffect(() => {
     turn.current += 1;
     differentPatient.current = false;
+    maySend.current = false;
     setScanLoading(false);
-    setAskAbout(null);
+    setQuestion(null);
     forget();
   }, [isOpen, record]);
 
   const scan = async (base64: string, mimeType: string) => {
+    if (!maySend.current) return;
+    maySend.current = false;
     const mine = ++turn.current;
     if (differentPatient.current) onDifferentPatient();
     differentPatient.current = false;
@@ -76,14 +86,15 @@ export function useSlipScan({ isOpen, record, comorbidityMap, holds, onDifferent
       // Edge function cold-starts can take ~10 s; network issues shouldn't hang forever.
       const { data, error } = await Promise.race([
         supabase.functions.invoke('parse-admission-slip', {
-          body: { image: image.base64, mimeType: image.mimeType, comorbidityMap },
+          body: { image: image.base64, mimeType: image.mimeType, comorbidityMap, photoConsent: true },
         }),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error('Scan timed out (30 s) — check your internet connection and try again')), 30_000);
         }),
       ]);
+      const refusal = error ? await scanErrorText(error) : null;
       if (turn.current !== mine) return;
-      if (error) throw new Error(error.message ?? 'OCR service returned an error');
+      if (refusal) throw new Error(refusal);
 
       const slip = data as SlipReading;
       const fields = slipFields(slip);
@@ -145,15 +156,28 @@ export function useSlipScan({ isOpen, record, comorbidityMap, holds, onDifferent
   const triggerScan = () => {
     if (record) return;
     differentPatient.current = false;
+    maySend.current = false;
     const who = holds();
-    if (who) setAskAbout(who);
-    else void takePhoto();
+    setQuestion(who ? { samePatient: who } : 'consent');
   };
 
-  const answer = (different: boolean) => {
-    differentPatient.current = different;
-    setAskAbout(null);
+  const photoAgreed = () => {
+    maySend.current = true;
+    setQuestion(null);
     void takePhoto();
+  };
+
+  const answerSame = (different: boolean) => {
+    differentPatient.current = different;
+    if (!different && agreed()) photoAgreed();
+    else setQuestion('consent');
+  };
+
+  /** Typed by hand instead. What belongs to a patient before must not stay under the new one. */
+  const photoRefused = () => {
+    if (differentPatient.current) { onDifferentPatient(); forget(); }
+    differentPatient.current = false;
+    setQuestion(null);
   };
 
   return {
@@ -163,9 +187,15 @@ export function useSlipScan({ isOpen, record, comorbidityMap, holds, onDifferent
     ocrMobileConflict: read.mobileConflict,
     ocrUnrecognised: read.unrecognised,
     ocrFilledCount: Object.keys(read.values).length + read.comorbidities.length,
-    scanQuestion: askAbout && (
+    scanQuestion: question === 'consent' ? (
+      <PhotoConsentDialog
+        clearsForm={differentPatient.current}
+        onAgreed={photoAgreed} onRefused={photoRefused} onCancel={() => setQuestion(null)}
+      />
+    ) : question && (
       <SamePatientDialog
-        who={askAbout} onSame={() => answer(false)} onDifferent={() => answer(true)} onCancel={() => setAskAbout(null)}
+        who={question.samePatient} onSame={() => answerSame(false)} onDifferent={() => answerSame(true)}
+        onCancel={() => setQuestion(null)}
       />
     ),
   };

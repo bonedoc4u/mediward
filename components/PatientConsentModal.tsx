@@ -7,15 +7,22 @@
 import React, { useRef, useEffect } from 'react';
 import { ShieldCheck, X, FileText } from 'lucide-react';
 
-export const CONSENT_VERSION = 'v1.0';
+/** v1.1 names the outside company that reads slip photos. */
+const CONSENT_VERSION = 'v1.1';
+
+/** Kept on the patient's record: which text was agreed to, and whether it covered a slip photo. */
+export const consentVersion = (slipPhotoAgreed: boolean) =>
+  slipPhotoAgreed ? `${CONSENT_VERSION} + slip photo` : CONSENT_VERSION;
 
 interface Props {
   patientName: string;
+  /** The patient agreed to have a slip photo read by the outside company. */
+  slipPhotoAgreed: boolean;
   onAccept: () => void;
   onCancel: () => void;
 }
 
-const PatientConsentModal: React.FC<Props> = ({ patientName, onAccept, onCancel }) => {
+const PatientConsentModal: React.FC<Props> = ({ patientName, slipPhotoAgreed, onAccept, onCancel }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -100,6 +107,17 @@ const PatientConsentModal: React.FC<Props> = ({ patientName, onAccept, onCancel 
             <div className="flex items-start gap-2">
               <FileText className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
               <div>
+                <p className="font-semibold text-slate-700 text-xs uppercase tracking-wide mb-1">Slip photo</p>
+                <p className="text-xs">
+                  {slipPhotoAgreed
+                    ? 'The patient or guardian agreed to a photo of the admission slip being read by Anthropic, an outside AI company, to fill in this form. It may be handled outside India.'
+                    : 'No photo of the admission slip was sent to an outside company.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2">
+              <FileText className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+              <div>
                 <p className="font-semibold text-slate-700 text-xs uppercase tracking-wide mb-1">Retention</p>
                 <p className="text-xs">Records retained for a minimum of 7 years per MCI/NMC guidelines. Patient or guardian may request erasure after this period.</p>
               </div>
@@ -107,7 +125,7 @@ const PatientConsentModal: React.FC<Props> = ({ patientName, onAccept, onCancel 
           </div>
 
           <p className="text-xs text-slate-500">
-            By proceeding, you confirm that the patient or their authorised guardian has given verbal or written consent for data collection and processing as described above. Consent version: <span className="font-mono">{CONSENT_VERSION}</span>.
+            By proceeding, you confirm that the patient or their authorised guardian has given verbal or written consent for data collection and processing as described above. Consent version: <span className="font-mono">{consentVersion(slipPhotoAgreed)}</span>.
           </p>
         </div>
 
