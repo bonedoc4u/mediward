@@ -34,6 +34,7 @@ import ViewOnlyNote from '../src/features/permissions/ViewOnlyNote';
 import { useCan } from '../src/features/permissions/useCan';
 import LabsStatusNote from '../src/features/labs/LabsStatusNote';
 import { labWhen, latestPerTest } from '../src/features/labs/labOrder';
+import { useConfirmDeleteOrder } from '../src/features/rounds/useConfirmDeleteOrder';
 
 const RoundMode: React.FC = () => {
   const { patients, updatePatient, saveRound, navigateTo, sessionExpired, logout } = useApp();
@@ -279,6 +280,8 @@ const RoundMode: React.FC = () => {
     if (!patient) return;
     updatePatient({ ...patient, todos: patient.todos.filter(t => t.id !== todoId) }, { quiet: true });
   }, [patient, updatePatient]);
+
+  const deleteOrder = useConfirmDeleteOrder(handleDeleteTodo);
 
   // ─── Add new todo ───
   const handleAddTodo = useCallback(() => {
@@ -896,7 +899,7 @@ const RoundMode: React.FC = () => {
                     <span className="truncate">{todo.task}</span>
                   </button>
                   <button
-                    onClick={() => handleDeleteTodo(todo.id)}
+                    onClick={() => deleteOrder.ask(todo)}
                     aria-label={`Delete task: ${todo.task}`}
                     className="shrink-0 min-w-11 min-h-11 flex items-center justify-center text-ink-muted hover:text-vital-critical active:text-vital-critical transition-colors"
                   >
@@ -921,7 +924,7 @@ const RoundMode: React.FC = () => {
                         <span className="truncate">{todo.task}</span>
                       </button>
                       <button
-                        onClick={() => handleDeleteTodo(todo.id)}
+                        onClick={() => deleteOrder.ask(todo)}
                         aria-label={`Delete task: ${todo.task}`}
                         className="shrink-0 min-w-11 min-h-11 flex items-center justify-center text-ink-muted hover:text-vital-critical active:text-vital-critical transition-colors"
                       >
@@ -967,6 +970,7 @@ const RoundMode: React.FC = () => {
         onPrev={goPrev}
         onDone={() => handleSave(true)}
       />
+      {deleteOrder.dialog}
     </div>
   );
 };

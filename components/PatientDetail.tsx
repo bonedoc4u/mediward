@@ -9,7 +9,7 @@ import {
   Droplet, ClipboardCheck, HeartPulse,
   AlertCircle, LogOut, FileText, Trash2,
   Download, Pill, ClipboardList, Droplets, Bandage,
-  Send, ChevronDown, ChevronLeft, ChevronRight, Home, ArrowRightLeft, Pencil, Plus, Leaf,
+  Send, ChevronDown, ChevronLeft, ChevronRight, Home, ArrowRightLeft, Pencil, Plus, Leaf, History,
 } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
 import AllergyStatus from '../src/features/patient/AllergyStatus';
@@ -35,7 +35,8 @@ import MoveBedSheet from './patient/MoveBedSheet';
 import SharesBedMark from '../src/features/beds/SharesBedMark';
 import { useReturnToBed } from '../src/features/beds/useReturnToBed';
 import ReferralLetter from './ReferralLetter';
-import { logAuditEvent } from '../services/auditLog';
+import { logAuditEvent, logExport } from '../services/auditLog';
+import PatientHistory from '../src/features/history/PatientHistory';
 import WriteArea from '../src/features/permissions/WriteArea';
 const MedicationChart  = lazy(() => import('./MedicationChart'));
 const NursingNotes     = lazy(() => import('./NursingNotes'));
@@ -93,6 +94,7 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
   const [showDischargeConfirm,  setShowDischargeConfirm]  = useState(false);
   const [showWentHomeConfirm,   setShowWentHomeConfirm]   = useState(false);
   const [showDeleteConfirm,     setShowDeleteConfirm]     = useState(false);
+  const [showHistory,          setShowHistory]           = useState(false);
   const [showReferral,         setShowReferral]          = useState(false);
   const [activeTab,            setActiveTab]             = useState<'overview' | 'medications' | 'nursing' | 'io' | 'transfusion' | 'wound'>('overview');
   const [editingDate,          setEditingDate]           = useState<'doa' | 'dos' | null>(null);
@@ -152,7 +154,7 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
   // same patient while the record stays open.
   useEffect(() => {
     if (patient && user) {
-      logAuditEvent(user.id, user.name, 'VIEW', 'patient', patient.ipNo, `Viewed: ${patient.name}`);
+      logAuditEvent('VIEW', 'patient', patient.ipNo, `Viewed: ${patient.name}`);
     }
   }, [patient?.ipNo, user?.id]);
 
@@ -569,11 +571,17 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
             a.download = `patient_${patient.ipNo}_${todayYmd()}.json`;
             a.click();
             URL.revokeObjectURL(url);
+            logExport('patient record (JSON)', { ipNo: patient.ipNo });
           }}
           className="flex items-center gap-2 px-3 py-2.5 min-h-[44px] shrink-0 bg-surface-sunken rounded-xl shadow-sm border border-line hover:bg-accent-soft transition-colors text-xs font-bold text-ink-muted whitespace-nowrap"
         >
           <Download className="w-4 h-4 text-ink-muted" /> Export
         </button>
+        {can(user, 'team:manage') && (
+          <button onClick={() => setShowHistory(true)} className="flex items-center gap-2 px-3 py-2.5 min-h-[44px] shrink-0 bg-surface-sunken rounded-xl shadow-sm border border-line hover:bg-accent-soft transition-colors text-xs font-bold text-ink-muted whitespace-nowrap">
+            <History className="w-4 h-4 text-ink-muted" /> History
+          </button>
+        )}
         {isAlreadyDischarged ? (
           <button onClick={() => navigateTo('discharge', { id: patient.ipNo })} className="flex items-center gap-2 px-3 py-2.5 min-h-[44px] shrink-0 bg-accent-soft rounded-xl shadow-sm border border-accent hover:bg-accent-soft transition-colors text-xs font-bold text-accent-fg whitespace-nowrap">
             <FileText className="w-4 h-4 text-accent-fg" /> Discharge Summary
@@ -745,7 +753,7 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
       <ConfirmDialog
         isOpen={showDeleteConfirm}
         title="Remove patient record"
-        message={`This removes ${patient.name} (IP ${patient.ipNo}) from every list. The record is kept for 30 days and is then erased.`}
+        message={`This removes ${patient.name} (IP ${patient.ipNo}) from every list. An admin can bring it back under Settings, Advanced.`}
         confirmLabel="Remove record"
         variant="danger"
         onConfirm={handleDelete}
@@ -771,6 +779,8 @@ const PatientDetail: React.FC<PatientDetailProps> = ({ patientId, onClose, inShe
           onClose={() => setShowReferral(false)}
         />
       )}
+
+      {showHistory && <PatientHistory patient={patient} onClose={() => setShowHistory(false)} />}
 
       {returnSheet}
 

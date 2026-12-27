@@ -93,7 +93,7 @@ describe('the flowchart on a phone', () => {
 
   it('has 44px tick rows and a requirement delete button that is always there', async () => {
     const { default: PacFlowChart } = await import('../../../components/PacFlowChart');
-    render(<PacFlowChart pacFlow={withBranch.pacFlow} onChange={() => {}} patientIpNo="TEST-0001" />);
+    render(<PacFlowChart pacFlow={withBranch.pacFlow} onChange={() => {}} />);
     expect(screen.getByRole('checkbox', { name: 'Echo' }).className).toContain('min-h-11');
     const del = screen.getByRole('button', { name: 'Remove Echo' });
     expect(del.className).toContain('w-11');
@@ -104,7 +104,7 @@ describe('the flowchart on a phone', () => {
   it('asks before removing a whole clearance', async () => {
     const { default: PacFlowChart } = await import('../../../components/PacFlowChart');
     const onChange = vi.fn();
-    render(<PacFlowChart pacFlow={withBranch.pacFlow} onChange={onChange} patientIpNo="TEST-0001" />);
+    render(<PacFlowChart pacFlow={withBranch.pacFlow} onChange={onChange} />);
     fireEvent.click(screen.getByRole('button', { name: 'Remove Cardiology' }));
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByText('Remove this clearance?')).toBeInTheDocument();

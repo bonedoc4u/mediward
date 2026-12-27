@@ -590,7 +590,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       disarmOrphanedCredentialDeadline();
       setUser(session);
       saveToStorage('session', session);
-      logAuditEvent(session.id, session.name, 'LOGIN', 'session', session.id, `Login: ${email}`);
+      logAuditEvent('LOGIN', 'session', session.id, `Login: ${email}`);
       // Marks this device as "has signed in before" so App.tsx's public
       // landing page is skipped on future visits — only a genuinely
       // first-time device (no flag set yet) sees it.
@@ -688,7 +688,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       disarmOrphanedCredentialDeadline();
       setUser(session);
       saveToStorage('session', session);
-      logAuditEvent(session.id, session.name, 'LOGIN', 'session', session.id, `Fingerprint login: ${email}`);
+      logAuditEvent('LOGIN', 'session', session.id, `Fingerprint login: ${email}`);
       return { success: true };
     } catch (err) {
       // supabase.auth.refreshSession can reject (not just resolve with an
@@ -714,7 +714,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // ─── Logout ───
   const logout = useCallback(() => {
     if (user) {
-      logAuditEvent(user.id, user.name, 'LOGOUT', 'session', user.id, 'User logged out');
+      logAuditEvent('LOGOUT', 'session', user.id, 'User logged out');
     }
     disarmOrphanedCredentialDeadline(); // this path signs out for real itself
     supabase.auth.signOut().catch(() => {});

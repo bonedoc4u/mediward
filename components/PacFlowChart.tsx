@@ -13,7 +13,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { PacFlowBranch, PacFlowData, PacFlowItem } from '../types';
 import { useAuth } from '../contexts/AppContext';
-import { logAuditEvent } from '../services/auditLog';
 import ConfirmDialog from './ConfirmDialog';
 import PacBranch from '../src/features/pac/PacBranch';
 
@@ -24,10 +23,9 @@ interface Props {
   onChange: (updated: PacFlowData) => void;
   readOnly?: boolean;
   /** Patient IP number — used for medico-legal audit log entries on PAC clearance. */
-  patientIpNo?: string;
 }
 
-const PacFlowChart: React.FC<Props> = ({ pacFlow, onChange, readOnly = false, patientIpNo }) => {
+const PacFlowChart: React.FC<Props> = ({ pacFlow, onChange, readOnly = false }) => {
   const { user } = useAuth();
   const flow = pacFlow ?? emptyFlow();
   const [adding, setAdding] = useState(false);
@@ -56,13 +54,6 @@ const PacFlowChart: React.FC<Props> = ({ pacFlow, onChange, readOnly = false, pa
       clearedBy: nowDone ? (user?.name ?? 'Unknown') : undefined,
       clearedAt: nowDone ? new Date().toISOString() : undefined,
     });
-    // Medico-legal audit trail — who cleared what and when
-    if (user && patientIpNo) {
-      logAuditEvent(
-        user.id, user.name, 'UPDATE', 'pac_branch', patientIpNo,
-        `PAC branch '${branch.label}' ${nowDone ? 'cleared' : 'un-cleared'} by ${user.name}`,
-      );
-    }
   };
 
   const cleared = flow.branches.filter(b => b.isDone).length;

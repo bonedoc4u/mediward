@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useConfig, useAuth } from '../../contexts/AppContext';
 import { SpecialtyFieldGroup, SpecialtyField } from '../../types';
+import RemovedPatients from '../../src/features/history/RemovedPatients';
 import { DpdpErasurePanel, DpdpPortabilityPanel } from './DataProtectionPanels';
 import { SPECIALTY_DISPLAY_NAMES } from '../../services/specialtyTemplates';
 import { createIncident, updateIncidentStatus, deleteIncident, fetchIncidents, StatusIncident, IncidentSeverity, IncidentStatus } from '../../services/statusService';
@@ -332,6 +333,7 @@ const AdvancedSettings: React.FC = () => {
       </div>
 
       {/* DPDP Data Rights */}
+      <RemovedPatients hospitalId={hospitalId} />
       <DpdpPortabilityPanel hospitalId={hospitalId} />
       <DpdpErasurePanel />
 

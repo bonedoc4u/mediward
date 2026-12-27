@@ -7,6 +7,7 @@ import { allergyPrintText } from '../src/features/patient/allergyPrint';
 import { OTPatient, OTType } from './otListTypes';
 import { otRowAllergy } from './otListAllergy';
 import { printedSide } from '../src/features/otlist/side';
+import { logExport } from '../services/auditLog';
 
 export interface OTListExportMeta {
   hospitalName: string;
@@ -122,6 +123,7 @@ export function exportOTListToExcel(otList: OTPatient[], patients: readonly Pati
 
   XLSX.utils.book_append_sheet(wb, ws, `${activeTab} OT List`);
   XLSX.writeFile(wb, `${activeTab}_OT_List_${selectedDate}.xlsx`);
+  logExport('OT list Excel file', { patients: exportList.length });
 }
 
 export function exportOTListToPDF(otList: OTPatient[], patients: readonly Patient[], activeTab: OTType, meta: OTListExportMeta): void {
@@ -208,4 +210,5 @@ export function exportOTListToPDF(otList: OTPatient[], patients: readonly Patien
   });
 
   doc.save(`${activeTab}_OT_List_${selectedDate}.pdf`);
+  logExport('OT list PDF', { patients: otList.filter(p => p.otType === activeTab).length });
 }

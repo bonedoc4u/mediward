@@ -96,8 +96,7 @@ describe('PatientContext.deletePatient', () => {
     expect(mocks.toast.error.mock.calls[0][0]).toContain('NOT removed');
     expect(mocks.toast.success).not.toHaveBeenCalled();
     // Nothing was deleted, so nothing may be written to the audit trail as deleted.
-    expect(mocks.logAuditEvent).not.toHaveBeenCalledWith(
-      expect.anything(), expect.anything(), 'DELETE', expect.anything(), expect.anything(), expect.anything());
+    expect(mocks.logAuditEvent).not.toHaveBeenCalled();
   });
 
   it('removes the patient only after the server has confirmed', async () => {
@@ -115,6 +114,7 @@ describe('PatientContext.deletePatient', () => {
     await waitFor(() => expect(screen.queryByText('Patient A')).not.toBeInTheDocument());
     expect(screen.getByText('Patient B')).toBeInTheDocument();
     expect(mocks.toast.success).toHaveBeenCalledWith('Patient A removed');
-    expect(mocks.logAuditEvent).toHaveBeenCalledWith('u-1', 'Test Admin', 'DELETE', 'patient', 'TEST-01', 'Removed: Patient A');
+    // The database writes the history (SEC-106); the app must not add its own claim.
+    expect(mocks.logAuditEvent).not.toHaveBeenCalled();
   });
 });

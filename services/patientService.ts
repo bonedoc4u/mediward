@@ -538,7 +538,7 @@ export async function upsertPatient(
 
 /**
  * Soft-delete a patient by setting deleted_at to now.
- * Hard-purge happens automatically after 30 days via purge_old_soft_deletes().
+ * An admin can bring it back (restorePatient). Nothing purges it by itself.
  * For an erasure request (DPDP §13) use erasePatientData() in patientDataRights.ts.
  */
 export async function removePatient(ipNo: string): Promise<void> {
@@ -556,18 +556,33 @@ export async function removePatient(ipNo: string): Promise<void> {
   }
 }
 
-/**
- * Restore a soft-deleted patient within the 30-day recovery window.
- * Clears deleted_at so the patient reappears in all queries.
- */
+export interface RemovedPatient { ipNo: string; name: string; age: number; ward: string; bed: string; removedAt: string }
+
+/** Removed patients of one hospital, latest first. */
+export async function fetchRemovedPatients(hospitalId: string): Promise<RemovedPatient[]> {
+  const { data, error } = await supabase
+    .from('patients')
+    .select('ip_no, name, age, ward, bed, deleted_at')
+    .eq('hospital_id', hospitalId)
+    .not('deleted_at', 'is', null)
+    .order('deleted_at', { ascending: false })
+    .limit(200);
+  if (error) throw new Error(`fetchRemovedPatients: ${error.message}`);
+  return (data ?? []).map(r => ({ ipNo: r.ip_no, name: r.name, age: r.age, ward: r.ward, bed: r.bed, removedAt: r.deleted_at }));
+}
+
+/** Bring a removed patient back: clears deleted_at, so every query finds them again. */
 export async function restorePatient(ipNo: string): Promise<void> {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('patients')
     .update({ deleted_at: null })
     .eq('ip_no', ipNo)
-    .not('deleted_at', 'is', null);
+    .not('deleted_at', 'is', null)
+    .select('ip_no');
 
   if (error) throw new Error(`restorePatient (${ipNo}): ${error.message}`);
+  // As in removePatient: an update that matched nothing is not a success.
+  if (!data || data.length === 0) throw new Error(`restorePatient (${ipNo}): no record was restored`);
 }
 
 /**

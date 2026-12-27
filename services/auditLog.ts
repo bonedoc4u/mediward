@@ -1,89 +1,58 @@
-import { AuditEntry } from '../types';
-import { saveToStorage, loadFromStorage } from './persistence';
-import { supabase } from '../lib/supabase';
-
-const AUDIT_KEY = 'audit_log';
-const MAX_ENTRIES = 500;
-
-export function getAuditLog(): AuditEntry[] {
-  return loadFromStorage<AuditEntry[]>(AUDIT_KEY) || [];
-}
-
 /**
- * Write an audit event.
- * Uses the SECURITY DEFINER RPC `insert_audit_event` so that user_id and
- * user_name are derived server-side from auth.uid() — the client cannot
- * forge entries under another user's identity.
+ * The activity log: sign-ins, records and scans opened, documents exported.
+ * Changes are not logged from here: the database writes those itself
+ * (table change_history, audit SEC-106).
  */
+import type { AuditEntry } from '../types';
+import { supabase } from '../lib/supabase';
+import { removeFromStorage } from './persistence';
+import { fetchLatestChanges, type ChangeEntry } from '../src/features/history/historyApi';
+import { changeLines, entryTitle, lineText } from '../src/features/history/describeChange';
+
+// Earlier versions kept a copy of the log, with patient names, on each phone.
+removeFromStorage('audit_log');
+
+/** The server takes the user's identity from the login, never from the app. */
 export function logAuditEvent(
-  _userId: string,   // kept for call-site compat; server derives from auth.uid()
-  _userName: string, // kept for call-site compat; server derives from app_users
-  action: AuditEntry['action'],
+  action: Extract<AuditEntry['action'], 'LOGIN' | 'LOGOUT' | 'VIEW' | 'EXPORT'>,
   entity: string,
   entityId: string,
-  details: string
+  details: string,
 ): void {
-  const localEntry: AuditEntry = {
-    id: crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substr(2, 12),
-    timestamp: new Date().toISOString(),
-    userId: _userId,
-    userName: _userName,
-    action,
-    entity,
-    entityId,
-    details,
+  supabase.rpc('insert_audit_event', { p_action: action, p_entity: entity, p_entity_id: entityId, p_details: details })
+    .then(({ error }) => { if (error) console.warn('[AuditLog] not written:', error.message); });
+}
+
+/** A document with patient data left the app. */
+export function logExport(document: string, of: { ipNo: string } | { patients: number }): void {
+  const one = 'ipNo' in of;
+  logAuditEvent('EXPORT', one ? 'patient' : 'patient_list', one ? of.ipNo : '',
+    one ? `Exported: ${document}` : `Exported: ${document} (${of.patients} patient${of.patients === 1 ? '' : 's'})`);
+}
+
+const changeToEntry = (c: ChangeEntry): AuditEntry => {
+  const lines = changeLines(c);
+  return {
+    id: `change-${c.id}`, timestamp: c.at, userId: '', userName: c.who,
+    // Removing a patient keeps the row and sets deleted_at; to a reader it is a deletion.
+    action: c.table === 'patients' && c.changes.deleted_at?.to ? 'DELETE' : c.action,
+    entity: c.table, entityId: c.ipNo ?? c.rowId,
+    details: `${entryTitle(c)}. ${lines.slice(0, 3).map(lineText).join('; ')}${lines.length > 3 ? '; …' : ''}`,
   };
+};
 
-  // Primary: SECURITY DEFINER RPC (server derives trusted user_id + user_name)
-  supabase.rpc('insert_audit_event', {
-    p_action:    action,
-    p_entity:    entity,
-    p_entity_id: entityId,
-    p_details:   details,
-  }).then(({ error }) => {
-    if (error) console.warn('[AuditLog] RPC write failed, kept in localStorage:', error.message);
-  });
-
-  // Backup: localStorage (capped at MAX_ENTRIES)
-  const log = getAuditLog();
-  log.push(localEntry);
-  const trimmed = log.length > MAX_ENTRIES ? log.slice(-MAX_ENTRIES) : log;
-  saveToStorage(AUDIT_KEY, trimmed);
-}
-
-export function getAuditForEntity(entityId: string): AuditEntry[] {
-  return getAuditLog().filter(e => e.entityId === entityId);
-}
-
-export function getRecentAudit(count = 50): AuditEntry[] {
-  const log = getAuditLog();
-  return log.slice(-count).reverse();
-}
-
-/** Fetch audit log from Supabase (newest first). Falls back to localStorage. */
+/** The latest activity and changes together, newest first. */
 export async function fetchAuditLog(limit = 200): Promise<AuditEntry[]> {
-  const { data, error } = await supabase
-    .from('audit_log')
-    .select('*')
-    .order('created_at', { ascending: false })
-    .limit(limit);
-
-  if (error) {
-    console.warn('[AuditLog] Supabase fetch failed, using localStorage:', error.message);
-    return getRecentAudit(limit);
-  }
-
-  return (data || []).map((row: {
-    id: string; created_at: string; user_id: string; user_name: string;
-    action: AuditEntry['action']; entity: string; entity_id: string; details: string;
-  }) => ({
-    id:        row.id,
-    timestamp: row.created_at,
-    userId:    row.user_id,
-    userName:  row.user_name,
-    action:    row.action,
-    entity:    row.entity,
-    entityId:  row.entity_id,
-    details:   row.details,
+  const [log, changes] = await Promise.all([
+    supabase.from('audit_log').select('*').order('created_at', { ascending: false }).limit(limit),
+    fetchLatestChanges(limit),
+  ]);
+  if (log.error) throw new Error('The audit log could not be loaded. Check your connection.');
+  const activity = (log.data ?? []).map((row): AuditEntry => ({
+    id: row.id, timestamp: row.created_at, userId: row.user_id, userName: row.user_name,
+    action: row.action, entity: row.entity, entityId: row.entity_id, details: row.details,
   }));
+  return [...activity, ...changes.map(changeToEntry)]
+    .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+    .slice(0, limit);
 }

@@ -8,6 +8,7 @@ import { Patient } from '../types';
 import AllergyStatus from '../src/features/patient/AllergyStatus';
 import { allergyPrintText } from '../src/features/patient/allergyPrint';
 import { FRACTURE_REGIONS, capitalizeSide } from '../utils/fractureClassifications';
+import { logExport } from '../services/auditLog';
 
 /** "Neck of Femur (Right): Garden IV, Pauwels III" per fracture, joined with "; ". */
 function formatFractures(patient: Patient): string {
@@ -80,6 +81,7 @@ const ReferralLetter: React.FC<Props> = ({ patient, hospitalName, referringDocto
       line(`Dr. ${referringDoctor}`, 11, true);
       line('Referring Physician', 10);
       doc.save(`referral_${patient.ipNo}_${Date.now()}.pdf`);
+      logExport('referral letter PDF', { ipNo: patient.ipNo });
     } finally { setSaving(false); }
   };
 

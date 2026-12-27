@@ -7,6 +7,7 @@
 import { PatientStatus, type Patient } from '../types';
 import { isAwaitingPac } from './calculations';
 import { handoverEntry, handoverOrder, isPacUnfitOrReview, placeOf } from '../src/features/handover/handoverEntry';
+import { logExport } from '../services/auditLog';
 
 /** Post-op day from the surgery date (dos), 1-based: the day of surgery is POD 1.
  *  Undefined if there was no surgery yet or it is in the future. */
@@ -114,4 +115,5 @@ export async function exportShiftHandoverPDF(patients: readonly Patient[], today
   }
 
   doc.save(`shift-handover-${today}.pdf`);
+  logExport('shift handover PDF', { patients: onWard.length + wentHome.length });
 }

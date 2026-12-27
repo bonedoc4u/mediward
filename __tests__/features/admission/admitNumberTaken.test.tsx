@@ -64,7 +64,8 @@ async function admit() {
   await act(async () => { result = await api.addPatient(patient); });
   return result;
 }
-const admittedLogged = () => mocks.logAuditEvent.mock.calls.some(c => String(c[5]).startsWith('Admitted'));
+/** The database writes the history (SEC-106); the app must not claim an admission. */
+const admittedLogged = () => mocks.logAuditEvent.mock.calls.length > 0;
 
 beforeEach(() => {
   vi.clearAllMocks(); localStorage.clear(); clearMainQueue();
@@ -105,11 +106,11 @@ describe('admitting with a number that is already used', () => {
 });
 
 describe('admitting otherwise', () => {
-  it('lists the patient and logs "Admitted" once the server confirms', async () => {
+  it('lists the patient once the server confirms', async () => {
     mocks.upsertPatient.mockResolvedValue(1);
     expect((await admit()).status).toBe('saved');
     expect(api.patients[0]).toMatchObject({ ipNo: '10001', version: 1, hospitalId: 'h-1' });
-    expect(admittedLogged()).toBe(true);
+    expect(admittedLogged()).toBe(false);
   });
 
   it('keeps the patient on the phone when no answer comes in time', async () => {
@@ -165,7 +166,7 @@ describe('admitted without signal (audit DATA-203)', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Admit' })); });
     await waitFor(() => expect(getQueue()).toHaveLength(0));
     expect(mocks.insertLab.mock.calls.map(c => c[0])).toEqual(['202610001']);
-    expect(admittedLogged()).toBe(true);
+    expect(admittedLogged()).toBe(false);
     expect(screen.queryByLabelText('Right IP number')).toBeNull();
   });
 

@@ -574,10 +574,6 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
             });
             // Without the version the next edit would be sent as a new patient again.
             setPatients(prev => prev.map(p => (p.ipNo === withHid.ipNo && p.version == null ? { ...p, version } : p)));
-            if (userRef.current) {
-              logAuditEvent(userRef.current.id, userRef.current.name, 'CREATE', 'patient', withHid.ipNo,
-                `Admitted: ${withHid.name} to Bed ${withHid.bed}`);
-            }
             return;
           }
           await replaySaveRef.current(op);
@@ -999,10 +995,6 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     toast.success(`${p.name} admitted to Bed ${p.bed}`);
     hapticSuccess();
-    if (user) {
-      logAuditEvent(user.id, user.name, 'CREATE', 'patient', p.ipNo,
-        `Admitted: ${p.name} to Bed ${p.bed}`);
-    }
     return result;
   }, [user, refuse, effectiveHospitalId]);
 
@@ -1038,9 +1030,6 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
           return next;
         });
         if (p) toast.success(`${p.name} removed`);
-        if (user && p) {
-          logAuditEvent(user.id, user.name, 'DELETE', 'patient', ipNo, `Removed: ${p.name}`);
-        }
       })
       .catch(err => {
         console.error('[Patients] deletePatient failed:', err);
@@ -1052,8 +1041,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (!can(userRef.current, 'patient:edit')) throw new Error(deniedMessage(userRef.current));
     // Await the server result first — a duplicate/permission failure must
     // reject cleanly, not appear to have applied. The RPC logs its own audit
-    // entry server-side (atomic with the rename), so no client-side
-    // logAuditEvent call here — that would double-log.
+    // entry server-side (atomic with the rename).
     const newVersion = await renamePatientIpNoService(oldIpNo, newIpNo);
     setPatients(prev => {
       const next = enrichPatientData(
@@ -1082,10 +1070,6 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
         labQueued(result.id);
         toast.warning('Lab result kept on this phone — it will be sent when the connection returns.');
       });
-    if (user) {
-      logAuditEvent(user.id, user.name, 'CREATE', 'lab_result', patientId,
-        `Added ${result.type}: ${result.value} on ${result.date}`);
-    }
   }, [user]);
 
   const addInvestigation = useCallback((patientId: string, inv: Investigation) => {
@@ -1101,10 +1085,6 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       console.error('[Patients] addInvestigation sync failed:', err);
       enqueue('insert_imaging', { patientId, hospitalId: user?.hospitalId, inv });
     });
-    if (user) {
-      logAuditEvent(user.id, user.name, 'CREATE', 'investigation', patientId,
-        `Uploaded ${inv.type} for patient ${patientId}`);
-    }
   }, [user]);
 
   const deleteInvestigation = useCallback((patientId: string, invId: string) => {
@@ -1148,10 +1128,6 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (round.roundNote === undefined) delete sent.roundNote;
     mergeLocal(sent);
 
-    if (user) {
-      logAuditEvent(user.id, user.name, 'CREATE', 'round', patientIpNo,
-        `Round note saved for ${round.date}`);
-    }
 
     const baseNoteAt = opts?.baseNoteAt ?? null;
     return saveRoundChecked(patientIpNo, user?.hospitalId, round, baseNoteAt)
@@ -1217,10 +1193,6 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       });
       toast.warning('Vitals saved locally — will sync when online.');
     }
-    if (user) {
-      logAuditEvent(user.id, user.name, 'CREATE', 'vital', patientIpNo,
-        `Vitals recorded at ${vital.timestamp}`);
-    }
   }, [user]);
 
   const getPatient = useCallback((ipNo: string) =>
@@ -1232,7 +1204,7 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const found = await fetchPatientById(ipNo, user?.hospitalId);
     if (found && user) {
       logAuditEvent(
-        user.id, user.name, 'VIEW', 'patient', found.ipNo,
+        'VIEW', 'patient', found.ipNo,
         `EMERGENCY ACCESS (reason: ${reason}): viewed ${found.name}, outside home unit "${user.unit ?? 'none'}" (patient unit: "${found.unit ?? 'none'}")`,
       );
     }

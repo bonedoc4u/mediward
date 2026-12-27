@@ -17,6 +17,7 @@ import { useReturnToBed } from '../src/features/beds/useReturnToBed';
 import AllergyStatus from '../src/features/patient/AllergyStatus';
 import { allergyPrintText } from '../src/features/patient/allergyPrint';
 import { FRACTURE_REGIONS, capitalizeSide } from '../utils/fractureClassifications';
+import { logExport } from '../services/auditLog';
 
 /** "Neck of Femur (Right): Garden IV, Pauwels III" per fracture, joined with "; ". */
 function formatFractures(patient: Patient): string {
@@ -702,6 +703,7 @@ const DischargeForm: React.FC<{
     doc.text('Resident Signature', pw - margin - 55, y);
 
     doc.save(`DischargeSummary_${patient.ipNo}_${patient.dod || 'draft'}.pdf`);
+    logExport('discharge summary PDF', { ipNo: patient.ipNo });
   }, [patient, summary]);
 
   return (
