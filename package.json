@@ -32,6 +32,7 @@
     "@capacitor/haptics": "^7.0.4",
     "@capacitor/ios": "^7.6.0",
     "@capacitor/keyboard": "^7.0.5",
+    "@capacitor/local-notifications": "^7.0.7",
     "@capacitor/preferences": "^7.0.0",
     "@capacitor/share": "^7.0.0",
     "@capacitor/status-bar": "^7.0.5",
