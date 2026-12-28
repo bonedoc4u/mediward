@@ -205,7 +205,9 @@ await step('the outside-page attack is blocked', async () => {
   need(now.title !== 'OUTSIDE PAGE', `the outside page is running as ${now.origin}`);
   return `still "${now.title}", outside server contacted ${hits} times`;
 });
-await step('no crash', async () => { const c = sh('logcat -d -b crash'); need(!c.includes(PKG), c.slice(0, 400)); });
+await step('no crash', async () => { const c = sh('logcat -d -b crash');
+  if (c.includes(PKG)) { fs.writeFileSync(`${OUT}/crash.txt`, c); console.log(c.slice(0, 6000)); }
+  need(!c.includes(PKG), 'the app crashed: see crash.txt'); });
 fs.writeFileSync(`${OUT}/results.txt`, results.join('\n') + '\n');
 await device.close();
 process.exit(results.some(r => r.startsWith('FAIL')) ? 1 : 0);
