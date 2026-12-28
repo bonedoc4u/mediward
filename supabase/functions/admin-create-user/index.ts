@@ -6,6 +6,7 @@
 //
 // Deno runtime — excluded from the app's tsc/eslint gates (see tsconfig.json).
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { BLOCKED, openLogin } from './openLogin.ts';
 import { checkNewUserRequest } from './validate.ts';
 
 const CORS = {
@@ -56,15 +57,10 @@ Deno.serve(async (req: Request) => {
       { auth: { autoRefreshToken: false, persistSession: false } },
     );
 
-    const { data: created, error: createErr } = await admin.auth.admin.createUser({
-      email:         email.toLowerCase().trim(),
-      password,
-      email_confirm: true,          // user is immediately active — no email loop
-      user_metadata: { name },
+    const { userId, reopened, error: loginErr } = await openLogin(admin, {
+      email: email.toLowerCase().trim(), password, name, hospitalId,
     });
-
-    if (createErr) return json({ error: createErr.message }, 400);
-    const userId = created.user.id;
+    if (!userId) return json({ error: loginErr }, 400);
 
     // Insert into app_users
     // NOTE: password_hash column was dropped (migration 20240901000000) — do not add it back.
@@ -81,8 +77,9 @@ Deno.serve(async (req: Request) => {
       }, { onConflict: 'email' });
 
     if (dbErr) {
-      // Roll back auth user so there is no orphaned account
-      await admin.auth.admin.deleteUser(userId);
+      // No staff row, so no way in: a new login goes, an old one is blocked again
+      if (reopened) await admin.auth.admin.updateUserById(userId, { ban_duration: BLOCKED });
+      else await admin.auth.admin.deleteUser(userId);
       return json({ error: dbErr.message }, 500);
     }
 
