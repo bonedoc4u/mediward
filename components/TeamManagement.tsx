@@ -123,6 +123,7 @@ const TeamManagement: React.FC<{ onOpenSuperAdmin?: () => void }> = ({ onOpenSup
       setUsers(prev => prev.filter(u => u.id !== userId));
     } catch (err) {
       console.error('[Supabase] removeAppUser failed:', err);
+      toast.error('This user could not be removed and can still log in. Check your connection and try again.');
     }
   };
 

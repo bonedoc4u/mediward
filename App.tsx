@@ -530,16 +530,20 @@ const App: React.FC = () => {
       );
     }
     return (
-      <LoginPage
-        onPrivacy={() => {
-          setShowPrivacy(true);
-          window.location.hash = '#/privacy';
-        }}
-        onTerms={() => {
-          setShowTerms(true);
-          window.location.hash = '#/terms';
-        }}
-      />
+      <>
+        <LoginPage
+          onPrivacy={() => {
+            setShowPrivacy(true);
+            window.location.hash = '#/privacy';
+          }}
+          onTerms={() => {
+            setShowTerms(true);
+            window.location.hash = '#/terms';
+          }}
+        />
+        {/* Why the app signed you out is said here, or nowhere. */}
+        <ToastContainer />
+      </>
     );
   }
 

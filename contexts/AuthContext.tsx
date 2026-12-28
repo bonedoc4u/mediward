@@ -22,6 +22,9 @@ import { clearDisclaimerAccepted } from '../components/ClinicalDisclaimer';
 // useful on ward Wi-Fi); that state is bounded by the credential's own expiry.
 import { clearAllPatientCaches } from '../services/patientCache';
 import { isSessionValid } from '../utils/sessionValidity';
+import { forgetChangesOf } from '../services/syncQueue';
+import { useRemovedStaffCheck } from '../src/features/auth/useRemovedStaffCheck';
+import { signInErrorText } from '../src/features/auth/signInErrorText';
 import {
   clearBiometricCredential,
   isBiometricAvailable,
@@ -619,7 +622,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     // Supabase Auth failed — no legacy fallback.
-    return { success: false, error: authError?.message ?? 'Invalid email or password.' };
+    return { success: false, error: signInErrorText(authError) };
   }, []);
 
   // Cold-start sign-in via fingerprint — no session currently exists (a
@@ -736,6 +739,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     window.location.hash = '#/dashboard';
   }, [user]);
+
+  // Removed from the team while signed in: nothing of the ward stays on this phone.
+  const handleRemovedFromTeam = useCallback(() => {
+    if (!user) return;
+    logout();
+    forgetChangesOf(user.id);
+    toast.warning('You have been signed out because you are no longer on this hospital’s team. Ask your admin if this is a mistake.');
+  }, [user, logout]);
+  useRemovedStaffCheck(user?.id, handleRemovedFromTeam);
 
   // Kept the same object between renders: many effects depend on `user`.
   const shownUser = useMemo(() => asViewer(user, viewingHospitalId), [user, viewingHospitalId]);

@@ -81,6 +81,9 @@ export const toast = {
 
   subscribe(listener: Listener): () => void {
     _listeners.push(listener);
+    // A screen that has just opened also shows what was said a moment ago
+    // (why you were signed out is said while the login screen is still opening).
+    if (_toasts.length > 0) listener([..._toasts]);
     return () => { _listeners = _listeners.filter(l => l !== listener); };
   },
 };
