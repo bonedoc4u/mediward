@@ -6,16 +6,14 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Stethoscope, LogOut, RefreshCw, CheckCircle, XCircle, PauseCircle, PlayCircle,
+  Stethoscope, LogOut, RefreshCw, CheckCircle, XCircle, PauseCircle,
   Clock, Building2, Users, AlertTriangle, Loader2, LayoutDashboard, ChevronDown,
   ChevronRight, Layers, LayoutTemplate, ClipboardList, HeartPulse, Syringe, Activity,
 } from 'lucide-react';
 import { SPECIALTY_TEMPLATES, SpecialtyKey } from '../services/specialtyTemplates';
 import { useAuth } from '../contexts/AppContext';
-import {
-  fetchAllHospitals, approveHospital, rejectHospital,
-  toggleSuspendHospital, HospitalRow,
-} from '../services/superAdminService';
+import { fetchAllHospitals, setHospitalStatus, HospitalRow } from '../services/superAdminService';
+import { HospitalActions } from '../src/features/superadmin/HospitalActions';
 import { toast } from '../utils/toast';
 import ToastContainer from './ToastContainer';
 import SpecialtyDataPanel from './SpecialtyDataPanel';
@@ -270,35 +268,17 @@ const SuperAdminPanel: React.FC<{
                             <Loader2 className="w-4 h-4 animate-spin text-slate-400" />
                           ) : (
                             <>
-                              {h.status === 'pending' && (
-                                <>
-                                  <button onClick={() => handleHospital(h.id, () => approveHospital(h.id), `"${h.name}" approved`)}
-                                    className="flex items-center gap-1 px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-bold rounded-lg transition-colors">
-                                    <CheckCircle className="w-3.5 h-3.5" /> Approve
-                                  </button>
-                                  <button onClick={() => handleHospital(h.id, () => rejectHospital(h.id), `"${h.name}" rejected`)}
-                                    className="flex items-center gap-1 px-3 py-1.5 bg-red-100 hover:bg-red-200 text-red-700 text-xs font-bold rounded-lg transition-colors">
-                                    <XCircle className="w-3.5 h-3.5" /> Reject
-                                  </button>
-                                </>
+                              {h.status === 'active' && onViewWorkspace && (
+                                <button onClick={() => { onViewWorkspace(h.id, h.name); onSwitchToApp?.(); }}
+                                  className="flex items-center gap-1 px-3 min-h-11 bg-blue-100 hover:bg-blue-200 text-blue-700 text-xs font-bold rounded-lg transition-colors">
+                                  <LayoutDashboard className="w-3.5 h-3.5" /> View
+                                </button>
                               )}
-                              {(h.status === 'active' || h.status === 'suspended') && (
-                                <>
-                                  {h.status === 'active' && onViewWorkspace && (
-                                    <button onClick={() => { onViewWorkspace(h.id, h.name); onSwitchToApp?.(); }}
-                                      className="flex items-center gap-1 px-3 py-1.5 bg-blue-100 hover:bg-blue-200 text-blue-700 text-xs font-bold rounded-lg transition-colors">
-                                      <LayoutDashboard className="w-3.5 h-3.5" /> View
-                                    </button>
-                                  )}
-                                  <button
-                                    onClick={() => handleHospital(h.id, () => toggleSuspendHospital(h.id, h.status), h.status === 'suspended' ? `"${h.name}" reactivated` : `"${h.name}" suspended`)}
-                                    className={`flex items-center gap-1 px-3 py-1.5 text-xs font-bold rounded-lg transition-colors ${h.status === 'suspended' ? 'bg-green-100 hover:bg-green-200 text-green-700' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'}`}>
-                                    {h.status === 'suspended'
-                                      ? <><PlayCircle  className="w-3.5 h-3.5" /> Reactivate</>
-                                      : <><PauseCircle className="w-3.5 h-3.5" /> Suspend</>}
-                                  </button>
-                                </>
-                              )}
+                              <HospitalActions
+                                hospital={h}
+                                isOwn={h.id === user?.hospitalId}
+                                onSetStatus={(status, done) => { void handleHospital(h.id, () => setHospitalStatus(h.id, status), done); }}
+                              />
                             </>
                           )}
                         </div>

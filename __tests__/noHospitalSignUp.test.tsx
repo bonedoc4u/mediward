@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({ fetchAllHospitals: vi.fn() }));
 vi.mock('../contexts/AppContext', () => ({ useAuth: () => ({ user: { name: 'Test Owner' }, logout: vi.fn() }) }));
 vi.mock('../lib/supabase', () => ({ supabase: {} }));
 vi.mock('../services/superAdminService', () => ({
-  fetchAllHospitals: h.fetchAllHospitals, approveHospital: vi.fn(), rejectHospital: vi.fn(), toggleSuspendHospital: vi.fn(),
+  fetchAllHospitals: h.fetchAllHospitals, setHospitalStatus: vi.fn(),
 }));
 
 import SuperAdminPanel from '../components/SuperAdminPanel';

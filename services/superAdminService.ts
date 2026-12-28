@@ -1,6 +1,6 @@
 /**
  * superAdminService.ts
- * Super-admin operations: list all hospitals, approve/reject/suspend.
+ * Super-admin operations: list all hospitals, approve/reject/suspend/reactivate.
  * All functions require role = 'superadmin' — enforced by RLS + is_superadmin().
  */
 
@@ -71,30 +71,16 @@ export async function fetchAllHospitals(): Promise<HospitalRow[]> {
   }));
 }
 
-/** Set hospital status to 'active'. */
-export async function approveHospital(hospitalId: string): Promise<void> {
-  const { error } = await supabase
-    .from('hospitals')
-    .update({ status: 'active' })
-    .eq('id', hospitalId);
-  if (error) throw new Error(`approveHospital: ${error.message}`);
-}
+export type HospitalStatus = 'active' | 'suspended' | 'rejected';
 
-/** Set hospital status to 'rejected'. */
-export async function rejectHospital(hospitalId: string): Promise<void> {
-  const { error } = await supabase
+/** Open or stop a hospital's access. The database enforces it (get_my_hospital_id). */
+export async function setHospitalStatus(hospitalId: string, status: HospitalStatus): Promise<void> {
+  const { data, error } = await supabase
     .from('hospitals')
-    .update({ status: 'rejected' })
-    .eq('id', hospitalId);
-  if (error) throw new Error(`rejectHospital: ${error.message}`);
-}
-
-/** Toggle hospital between 'active' and 'suspended'. */
-export async function toggleSuspendHospital(hospitalId: string, currentStatus: string): Promise<void> {
-  const newStatus = currentStatus === 'suspended' ? 'active' : 'suspended';
-  const { error } = await supabase
-    .from('hospitals')
-    .update({ status: newStatus })
-    .eq('id', hospitalId);
-  if (error) throw new Error(`toggleSuspendHospital: ${error.message}`);
+    .update({ status })
+    .eq('id', hospitalId)
+    .select('id');
+  if (error) throw new Error(`setHospitalStatus: ${error.message}`);
+  // The rules refuse by changing nothing, without an error.
+  if (!data?.length) throw new Error('The hospital was not changed.');
 }
