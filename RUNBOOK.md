@@ -10,7 +10,7 @@
 1. [Frontend rollback (Vercel)](#1-frontend-rollback-vercel)
 2. [Database rollback (Supabase)](#2-database-rollback-supabase)
 3. [Edge Functions rollback](#3-edge-functions-rollback)
-4. [Android rollback (Play Store)](#4-android-rollback-play-store)
+4. [Android release and rollback](#4-android-release-and-rollback)
 5. [Full-stack incident checklist](#5-full-stack-incident-checklist)
 
 ---
@@ -41,13 +41,6 @@ vercel promote https://mediward-def456.vercel.app --token=$VERCEL_TOKEN
 
 # 3. Verify
 curl -s https://mediward.app/health | jq .version
-```
-
-### Option C — GitHub Actions re-deploy (if specific commit needed)
-
-```bash
-# Trigger a re-deploy of a specific tag
-gh workflow run deploy-production.yml --ref v1.2.2
 ```
 
 **Verification:** open `https://mediward.app` in incognito — confirm version matches previous build.
@@ -212,66 +205,42 @@ supabase functions list --project-ref $PROD_PROJECT_REF
 
 ---
 
-## 4. Android Rollback (Play Store)
+## 4. Android release and rollback
 
-**ETA: 5 minutes to halt; up to 24 hours for full rollout reversal.**
-Google Play does not support instant rollback — you halt the current release
-and promote the previous one.
+Staff install a signed app from a link. It is not on Google Play yet (Play needs
+Android 16 as the target, which comes with Capacitor 8), so **phones do not
+update by themselves**: each new version has to be installed by hand.
 
-### Step 1 — Halt the current rollout immediately
-
-```bash
-# Via Google Play Console CLI (fastlane supply)
-bundle exec fastlane supply --track production --rollout 0 \
-  --json_key google-play-key.json \
-  --package_name com.mediward.app
-
-# Or via dashboard:
-# Play Console → MediWard → Release → Production → Edit release → Halt rollout
-```
-
-### Step 2 — Find the previous AAB to re-promote
+### Once: the signing key
 
 ```bash
-# Previous signed AABs are stored as GitHub Actions artifacts (30-day retention).
-# Download from: GitHub → Actions → mediward-v1.2.2.aab artifact
-
-# Or from local machine if recently built:
-ls android/app/build/outputs/bundle/release/
+scripts/android/make-signing-key.sh
 ```
 
-### Step 3 — Create a new release with the previous AAB
+It must end with `SAVED`. Copy the key folder to a USB drive and its password to
+your password manager. If the key is lost, every phone has to remove the app and
+install it anew.
 
-Google Play does not let you re-submit an AAB with the same `versionCode`.
-You must increment `versionCode` even for a rollback release.
+### Making a release
 
-```bash
-# 1. Edit android/app/build.gradle:
-#    versionCode X+1   (one higher than the broken release)
-#    versionName "1.2.2-hotfix"   (clearly mark it as a rollback)
+1. Everything for it is merged to `main`, and any database change it needs is
+   already live (by hand, after a tested backup: a release never does that).
+2. Tag `main` with the next version, always higher than the last one:
 
-# 2. Build and sign the AAB with the PREVIOUS web dist (good version)
-git checkout v1.2.2 -- dist/
-pnpm exec cap sync android
-cd android && ./gradlew bundleRelease
+   ```bash
+   git fetch origin && git tag v1.0.1 origin/main && git push origin v1.0.1
+   ```
 
-# 3. Sign (see deploy-production.yml for full signing commands)
-jarsigner -keystore mediward.keystore \
-  -storepass $STORE_PASSWORD \
-  -keypass $KEY_PASSWORD \
-  app/build/outputs/bundle/release/app-release.aab \
-  mediward
+3. GitHub runs all tests, tries the app on a virtual phone, signs it and saves a
+   **draft** release (about 25 minutes). If anything fails, there is no draft.
+4. Install the draft on your own phone, try it, then press **Publish release**.
 
-# 4. Upload to internal testing first, then promote to production
-gh workflow run deploy-production.yml --ref v1.2.2-hotfix
-```
+### Rollback
 
-### Step 4 — Notify users (if the broken release reached > 5% users)
-
-```bash
-# Send in-app notification via Supabase Edge Function (if you have one)
-# Or post in the hospital's WhatsApp group (fastest for clinical teams)
-```
+A phone refuses an older version over a newer one, so a rollback is a new
+version with the old code: undo the change on `main` with `git revert`, then
+make a release with the next number. Until then, delete the bad release on
+GitHub so nobody else installs it, and tell the wards to use the website.
 
 ---
 
@@ -282,7 +251,6 @@ Use this when you're not sure which layer is broken.
 ```
 □ Check Vercel status: vercel.com/status
 □ Check Supabase status: status.supabase.com
-□ Check Android Play Console for crash rate spike
 
 □ FRONTEND broken:
   → Roll back Vercel deployment (Section 1)
@@ -300,8 +268,8 @@ Use this when you're not sure which layer is broken.
   → ETA: 3 min
 
 □ Android app crashing for all users:
-  → Halt Play Store rollout (Section 4, Step 1) — 5 min
-  → Build hotfix rollback release (Section 4, Step 3) — 20 min
+  → Tell the wards to use the website, and delete the bad release — 5 min
+  → Release the old code under a new number (Section 4, Rollback) — about 30 min
 
 □ After any incident:
   □ Write a post-mortem (what broke, why, how to prevent)
