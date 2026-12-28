@@ -47,9 +47,11 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled    true       // enable Proguard/R8
-            shrinkResources  true       // remove unused resources
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Code shrinking stays off: it removed code that Capacitor's add-ons
+            // need, and the app crashed when the camera opened. The app is a thin
+            // shell around web pages, so shrinking saves next to nothing.
+            minifyEnabled    false
+            shrinkResources  false
             // Without a key the app is built unsigned, and no phone will install it.
             if (keystorePropertiesFile.exists()) {
                 signingConfig signingConfigs.release
