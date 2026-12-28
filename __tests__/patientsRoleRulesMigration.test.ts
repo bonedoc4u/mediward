@@ -73,8 +73,9 @@ describe('database role table = app role table', () => {
   });
 
   it('current_user_can() reads the role of the signed-in user only', () => {
-    expect(lastFunctionBody('current_user_can').replace(/\s+/g, ' '))
-      .toContain('SELECT role FROM public.app_users WHERE id = auth.uid()');
+    const body = lastFunctionBody('current_user_can').replace(/\s+/g, ' ');
+    expect(body).toMatch(/SELECT a\.role FROM public\.app_users a .*WHERE a\.id = auth\.uid\(\) AND/);
+    expect(body.match(/app_users/g)).toHaveLength(1);
   });
 });
 

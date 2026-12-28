@@ -28,7 +28,8 @@ describe('closing the login of removed staff', () => {
   });
 
   it('no later migration changes them unnoticed', () => {
-    const REVIEWED: string[] = [];
+    // Adds the answer 'suspended'; 'removed' and who may call it stay the same.
+    const REVIEWED = ['20261229100000_suspended_hospitals.sql'];
     const later = migrationsAfter(FILE).filter(f => /close_login_of_removed_staff|removed_staff_login|my_staff_status/i.test(code(f)));
     expect(later.filter(f => !REVIEWED.includes(f))).toEqual([]);
   });

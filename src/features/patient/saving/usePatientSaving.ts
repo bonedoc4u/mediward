@@ -17,6 +17,7 @@ import { canChangePatient, PERMISSION_DENIED_MESSAGE } from '../../../../utils/p
 import { sanitizeInput } from '../../../../utils/sanitize';
 import { patientGoneError, patientGoneMessage, saveUnreachableMessage } from '../../../../utils/saveConflict';
 import { toast } from '../../../../utils/toast';
+import { isHospitalPaused } from '../../auth/staffStatus';
 import { answerClash, askAbout, ClashError, type Choice, type Clash } from '../clash/clashStore';
 import { inOrder } from './inOrder';
 import { OTHER_RECORD_MESSAGE, isOtherRecord } from './otherRecord';
@@ -102,6 +103,12 @@ export function usePatientSaving({
 
   const sendNow = useCallback(async (patient: Patient, edit: PatientEdit, direct: boolean, quiet?: boolean) => {
     const keep = (message: string, kept = edit) => { queuePatientSave(patient, kept, !direct); toast.warning(message); };
+    /** Refused, or the patient not found, only because the hospital is paused? Then the change waits. */
+    const keptForPause = async () => {
+      if (!(await isHospitalPaused())) return false;
+      queuePatientSave(patient, edit, true);
+      return true;
+    };
     // An earlier change of this patient is still here: they go together.
     if (waitingSave(patient.ipNo)) {
       keep('Saved locally — will sync when online.');
@@ -114,6 +121,7 @@ export function usePatientSaving({
         if (!quiet) toast.success(`${patient.name} updated`);
         if (isDischarge(patient)) hapticSuccess();
       } else if (outcome.kind === 'gone') {
+        if (await keptForPause()) return;
         changeList(prev => removePatientsFromList(prev, [patient.ipNo]));
         toast.error(patientGoneMessage(patient.name));
         refreshList();
@@ -128,6 +136,7 @@ export function usePatientSaving({
     } catch (err) {
       console.error('[Patients] updatePatient failed:', err);
       if (isRoleRefusal(err)) {
+        if (await keptForPause()) return;
         revertAfterRefusal(patient.ipNo); // not kept: the answer would be the same every time
       } else if (isAuthError(err)) {
         onSessionExpired();
