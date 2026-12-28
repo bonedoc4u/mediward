@@ -55,7 +55,7 @@ jobs:
         run: |
           sed -i "s#https://\*\.supabase\.co#http://localhost:54321 ws://localhost:54321#g" index.html
           grep -q 'http://localhost:54321' index.html
-          sed -i 's#</network-security-config>#<domain-config cleartextTrafficPermitted="true"><domain>127.0.0.1</domain><domain>localhost</domain></domain-config></network-security-config>#' android/app/src/main/res/xml/network_security_config.xml
+          sed -i 's#</network-security-config>#<domain-config cleartextTrafficPermitted="true"><domain includeSubdomains="false">127.0.0.1</domain><domain includeSubdomains="false">localhost</domain></domain-config></network-security-config>#' android/app/src/main/res/xml/network_security_config.xml
       - name: Build the app's pages
         run: |
           pnpm exec vite build --mode e2e
