@@ -63,7 +63,10 @@ jobs:
 
       - name: Verify Xcode build (no signing)
         working-directory: ios/App
+        # pipefail: without it the step takes xcpretty's result, and a failed
+        # build shows as passed.
         run: |
+          set -o pipefail
           xcodebuild \
             -workspace App.xcworkspace \
             -scheme App \
@@ -71,4 +74,4 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO \
             build \
-            | xcpretty || true
+            | xcpretty

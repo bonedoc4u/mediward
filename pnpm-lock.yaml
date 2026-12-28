@@ -12,38 +12,38 @@ importers:
         specifier: ^9.0.0
         version: 9.1.2
       '@capacitor/android':
-        specifier: ^7.5.0
-        version: 7.6.7(@capacitor/core@7.6.7)
+        specifier: ^7.6.11
+        version: 7.6.11(@capacitor/core@7.6.11)
       '@capacitor/app':
         specifier: ^7.1.2
-        version: 7.1.2(@capacitor/core@7.6.7)
+        version: 7.1.2(@capacitor/core@7.6.11)
       '@capacitor/camera':
         specifier: ^7.0.0
-        version: 7.0.5(@capacitor/core@7.6.7)
+        version: 7.0.5(@capacitor/core@7.6.11)
       '@capacitor/core':
-        specifier: ^7.0.0
-        version: 7.6.7
+        specifier: ^7.6.11
+        version: 7.6.11
       '@capacitor/filesystem':
         specifier: ^7.0.0
-        version: 7.1.8(@capacitor/core@7.6.7)
+        version: 7.1.8(@capacitor/core@7.6.11)
       '@capacitor/haptics':
         specifier: ^7.0.4
-        version: 7.0.5(@capacitor/core@7.6.7)
+        version: 7.0.5(@capacitor/core@7.6.11)
       '@capacitor/ios':
-        specifier: ^7.6.0
-        version: 7.6.7(@capacitor/core@7.6.7)
+        specifier: ^7.6.11
+        version: 7.6.11(@capacitor/core@7.6.11)
       '@capacitor/keyboard':
         specifier: ^7.0.5
-        version: 7.0.6(@capacitor/core@7.6.7)
+        version: 7.0.6(@capacitor/core@7.6.11)
       '@capacitor/preferences':
         specifier: ^7.0.0
-        version: 7.0.4(@capacitor/core@7.6.7)
+        version: 7.0.4(@capacitor/core@7.6.11)
       '@capacitor/share':
         specifier: ^7.0.0
-        version: 7.0.4(@capacitor/core@7.6.7)
+        version: 7.0.4(@capacitor/core@7.6.11)
       '@capacitor/status-bar':
         specifier: ^7.0.5
-        version: 7.0.6(@capacitor/core@7.6.7)
+        version: 7.0.6(@capacitor/core@7.6.11)
       '@dnd-kit/core':
         specifier: ^6.3.1
         version: 6.3.1(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -106,8 +106,8 @@ importers:
         version: 4.4.3
     devDependencies:
       '@capacitor/cli':
-        specifier: ^7.0.0
-        version: 7.6.7
+        specifier: ^7.6.11
+        version: 7.6.11
       '@eslint/js':
         specifier: ^9.39.0
         version: 9.39.4
@@ -749,8 +749,8 @@ packages:
     resolution: {integrity: sha512-ctxtJ/eA+t+6q2++vj5j7FYX3nRu311q1wfYH3xjlLOsczhlhxAg2FWNUXhpGvAw3BWo1xBcvOV6/YLc2r5FJw==}
     hasBin: true
 
-  '@capacitor/android@7.6.7':
-    resolution: {integrity: sha512-YXJoXhjgVTczgwJrcm0b2ZTdAOYgY7UXRYgsOZtpA6CHJQFRcssEdXnzPkfaMYkK4AqfzrlDqDxe5UeZT7ZS4w==}
+  '@capacitor/android@7.6.11':
+    resolution: {integrity: sha512-ukNpc4yWUAn6p69kL6PbhtdyCc0bhA5+0RJ2P1wb+6HsBl0/p/YH3qI7bfjNLorSxPUm5eyqO80w/c4ylvkH6w==}
     peerDependencies:
       '@capacitor/core': ^7.6.0
 
@@ -764,13 +764,13 @@ packages:
     peerDependencies:
       '@capacitor/core': '>=7.0.0'
 
-  '@capacitor/cli@7.6.7':
-    resolution: {integrity: sha512-nV9j1+431/rsiabGs1UK0SbETrl2JfAf3SSlsM9RbMMjAL7WmruxnlJcbB9IXPoa6L99GljSO5q/9UCNvYz6Ag==}
+  '@capacitor/cli@7.6.11':
+    resolution: {integrity: sha512-rmbToOSlm4xGB06kH45U8aFgFsVF0tOMsrgr7YpJlaRDaO/F1tf0dTOWnKsOLfOVPF4e+V2qGv4I0AmLokynPw==}
     engines: {node: '>=20.0.0'}
     hasBin: true
 
-  '@capacitor/core@7.6.7':
-    resolution: {integrity: sha512-DR0kqfcsDzWhvskz+sJWy41cdv+P1ITjmOYYG5WSV88EO6tx5Tf82M61vp4NjV7rfQDUAQjBAypgaTiB2/2oEg==}
+  '@capacitor/core@7.6.11':
+    resolution: {integrity: sha512-A5nsGGrbne4G067p67H+wT0Nu46kIuWC8vMm0fButl8R7ia7x+j+pwAjEVfkz7ilPu6C0Ab3gwNhLIWp0kLXfQ==}
 
   '@capacitor/filesystem@7.1.8':
     resolution: {integrity: sha512-Qpw/2SE4/CzqAUvGgSM9hw/uXQ5qoOaF4wxbToXwpAaKPS+tzletS1h5ti3jjLmGcqizTs2sEXMtcsARW/Ceew==}
@@ -782,8 +782,8 @@ packages:
     peerDependencies:
       '@capacitor/core': '>=7.0.0'
 
-  '@capacitor/ios@7.6.7':
-    resolution: {integrity: sha512-ZXw1tO1orV6yDpkJyXxoerLC6S+UW8HFa280TX57Pgo4tPwuqWDF22vInjaolKmL/+k70R+zuRjul+hhiBWvlw==}
+  '@capacitor/ios@7.6.11':
+    resolution: {integrity: sha512-VAXzFv5PtvRHLblVaLr2uQnPKEd/YPxsmy/jgDpCld6N0OLY9NhBGT9V1IxQxqUjT54DvyhKuKzz/1shtEoRXQ==}
     peerDependencies:
       '@capacitor/core': ^7.6.0
 
@@ -1966,6 +1966,7 @@ packages:
   '@xmldom/xmldom@0.9.10':
     resolution: {integrity: sha512-A9gOqLdi6cV4ibazAjcQufGj0B1y/vDqYrcuP6d/6x8P27gRS8643Dj9o1dEKtB6O7fwxb2FgBmJS2mX7gpvdw==}
     engines: {node: '>=14.6'}
+    deprecated: this version has critical issues, please update to the latest version
 
   acorn-jsx@5.3.2:
     resolution: {integrity: sha512-rq9s+JNhf0IChjtDXxllJ7g41oZk5SlXtp0LHwyA5cejwn7vKmKp4pPri6YEePv2PU65sAsegbXtIinmDFDXgQ==}
@@ -4116,10 +4117,10 @@ snapshots:
 
   '@aparajita/capacitor-biometric-auth@9.1.2':
     dependencies:
-      '@capacitor/android': 7.6.7(@capacitor/core@7.6.7)
-      '@capacitor/app': 7.1.2(@capacitor/core@7.6.7)
-      '@capacitor/core': 7.6.7
-      '@capacitor/ios': 7.6.7(@capacitor/core@7.6.7)
+      '@capacitor/android': 7.6.11(@capacitor/core@7.6.11)
+      '@capacitor/app': 7.1.2(@capacitor/core@7.6.11)
+      '@capacitor/core': 7.6.11
+      '@capacitor/ios': 7.6.11(@capacitor/core@7.6.11)
 
   '@apideck/better-ajv-errors@0.3.7(ajv@8.20.0)':
     dependencies:
@@ -4826,19 +4827,19 @@ snapshots:
     dependencies:
       css-tree: 3.2.1
 
-  '@capacitor/android@7.6.7(@capacitor/core@7.6.7)':
+  '@capacitor/android@7.6.11(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.6.7
+      '@capacitor/core': 7.6.11
 
-  '@capacitor/app@7.1.2(@capacitor/core@7.6.7)':
+  '@capacitor/app@7.1.2(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.6.7
+      '@capacitor/core': 7.6.11
 
-  '@capacitor/camera@7.0.5(@capacitor/core@7.6.7)':
+  '@capacitor/camera@7.0.5(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.6.7
+      '@capacitor/core': 7.6.11
 
-  '@capacitor/cli@7.6.7':
+  '@capacitor/cli@7.6.11':
     dependencies:
       '@ionic/cli-framework-output': 2.2.8
       '@ionic/utils-subprocess': 3.0.1
@@ -4860,38 +4861,38 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@capacitor/core@7.6.7':
+  '@capacitor/core@7.6.11':
     dependencies:
       tslib: 2.8.1
 
-  '@capacitor/filesystem@7.1.8(@capacitor/core@7.6.7)':
+  '@capacitor/filesystem@7.1.8(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.6.7
+      '@capacitor/core': 7.6.11
       '@capacitor/synapse': 1.0.4
 
-  '@capacitor/haptics@7.0.5(@capacitor/core@7.6.7)':
+  '@capacitor/haptics@7.0.5(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.6.7
+      '@capacitor/core': 7.6.11
 
-  '@capacitor/ios@7.6.7(@capacitor/core@7.6.7)':
+  '@capacitor/ios@7.6.11(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.6.7
+      '@capacitor/core': 7.6.11
 
-  '@capacitor/keyboard@7.0.6(@capacitor/core@7.6.7)':
+  '@capacitor/keyboard@7.0.6(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.6.7
+      '@capacitor/core': 7.6.11
 
-  '@capacitor/preferences@7.0.4(@capacitor/core@7.6.7)':
+  '@capacitor/preferences@7.0.4(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.6.7
+      '@capacitor/core': 7.6.11
 
-  '@capacitor/share@7.0.4(@capacitor/core@7.6.7)':
+  '@capacitor/share@7.0.4(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.6.7
+      '@capacitor/core': 7.6.11
 
-  '@capacitor/status-bar@7.0.6(@capacitor/core@7.6.7)':
+  '@capacitor/status-bar@7.0.6(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.6.7
+      '@capacitor/core': 7.6.11
 
   '@capacitor/synapse@1.0.4': {}
 

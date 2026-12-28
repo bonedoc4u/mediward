@@ -31,6 +31,20 @@ describe('Content-Security-Policy', () => {
   });
 });
 
+describe('embedded pages (audit SEC-111)', () => {
+  // The app embeds no pages. In the phone app, an embedded page could reach the
+  // phone's features (Capacitor GHSA-7h4g-wwcm-g79w, not fixed in version 7).
+  // The phone app has no web server, so it relies on the rule in index.html.
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const inPage = /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(html)?.[1] ?? '';
+
+  it.each([['website', csp], ['phone app', inPage]])('are blocked in the %s', (_name, policy) => {
+    const rules = policy.split(';').map(d => d.trim());
+    expect(rules).toContain("frame-src 'none'");
+    expect(rules).toContain("object-src 'none'");
+  });
+});
+
 describe('source maps', () => {
   const config = fs.readFileSync(path.join(root, 'vite.config.ts'), 'utf8');
 

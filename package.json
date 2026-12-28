@@ -24,13 +24,13 @@
   "packageManager": "pnpm@9.0.0",
   "dependencies": {
     "@aparajita/capacitor-biometric-auth": "^9.0.0",
-    "@capacitor/android": "^7.5.0",
+    "@capacitor/android": "^7.6.11",
     "@capacitor/app": "^7.1.2",
     "@capacitor/camera": "^7.0.0",
-    "@capacitor/core": "^7.0.0",
+    "@capacitor/core": "^7.6.11",
     "@capacitor/filesystem": "^7.0.0",
     "@capacitor/haptics": "^7.0.4",
-    "@capacitor/ios": "^7.6.0",
+    "@capacitor/ios": "^7.6.11",
     "@capacitor/keyboard": "^7.0.5",
     "@capacitor/preferences": "^7.0.0",
     "@capacitor/share": "^7.0.0",
@@ -57,7 +57,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@capacitor/cli": "^7.0.0",
+    "@capacitor/cli": "^7.6.11",
     "@eslint/js": "^9.39.0",
     "@playwright/test": "^1.65.2",
     "@sentry/vite-plugin": "^5.3.0",
