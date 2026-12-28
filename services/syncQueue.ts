@@ -421,6 +421,12 @@ export function clearMainQueue(): void {
   _persist([]);
 }
 
+/** Removes one user's changes from this phone: a removed staff member's, which the server would refuse. */
+export function forgetChangesOf(userId: string): void {
+  _persist(_cache.filter(op => op.userId !== userId));
+  _persistDlq(_dlq.filter(op => op.userId !== userId));
+}
+
 /** Returns the number of ops on this phone — every user's (admin tool). */
 export function getMainQueueSize(): number {
   return _cache.length;
