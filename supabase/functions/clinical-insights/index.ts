@@ -268,13 +268,20 @@ serve(async (req: Request) => {
           });
         }
         userId = user.id;
+        // Read as the caller: no row for someone who is not staff, or whose
+        // hospital is suspended (audit SEC-110). They get no AI.
         const { data: appUser } = await sb
           .from('app_users')
           .select('hospital_id, name')
           .eq('id', user.id)
           .maybeSingle();
-        hospitalId = appUser?.hospital_id ?? null;
-        userName = appUser?.name ?? 'unknown';
+        if (!appUser) {
+          return new Response(JSON.stringify({ error: 'No access' }), {
+            status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
+        hospitalId = appUser.hospital_id;
+        userName = appUser.name;
       }
     } catch {
       return new Response(JSON.stringify({ error: 'Authentication failed' }), {
