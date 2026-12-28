@@ -12,7 +12,9 @@ const mockState = vi.hoisted(() => ({
 
 vi.mock('../../lib/supabase', () => ({
   supabase: {
-    rpc: (_name: string, args: Record<string, unknown>) => {
+    rpc: (name: string, args: Record<string, unknown>) => {
+      // Asked before sending (is the hospital paused?): not one of the sends counted here.
+      if (name === 'my_staff_status') return Promise.resolve({ data: 'staff', error: null });
       mockState.rpcCalls.push(args);
       return Promise.resolve(mockState.rpcResults.shift() ?? { data: null, error: { message: 'no rpc result queued' } });
     },

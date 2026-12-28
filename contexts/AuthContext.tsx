@@ -23,8 +23,9 @@ import { clearDisclaimerAccepted } from '../components/ClinicalDisclaimer';
 import { clearAllPatientCaches } from '../services/patientCache';
 import { isSessionValid } from '../utils/sessionValidity';
 import { forgetChangesOf } from '../services/syncQueue';
-import { useRemovedStaffCheck } from '../src/features/auth/useRemovedStaffCheck';
-import { signInErrorText } from '../src/features/auth/signInErrorText';
+import { useAccessCheck } from '../src/features/auth/useAccessCheck';
+import { askAccessStop, type AccessStop } from '../src/features/auth/staffStatus';
+import { noAccessText, signInErrorText } from '../src/features/auth/signInErrorText';
 import {
   clearBiometricCredential,
   isBiometricAvailable,
@@ -563,6 +564,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => subscription.unsubscribe();
   }, []);
 
+  /** The password was right, but there is no profile to show: say why, and leave no login behind. */
+  const refuseSignIn = useCallback(async (): Promise<{ success: false; error: string }> => {
+    const why = await askAccessStop();
+    if (why) await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+    return { success: false, error: noAccessText(why) };
+  }, []);
+
   // ─── Login ───
   const login = useCallback(async (
     email: string,
@@ -575,7 +583,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (!authError && authData.user) {
       const found = await findUserByEmail(email);
-      if (!found) return { success: false, error: 'User role not configured. Contact admin.' };
+      if (!found) return refuseSignIn();
 
       const session: AuthUser = {
         id:            authData.user.id,
@@ -673,7 +681,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const found = await findUserByEmail(email);
-      if (!found) return { success: false, error: 'User role not configured. Contact admin.' };
+      if (!found) return refuseSignIn();
 
       const session: AuthUser = {
         id:            data.session.user.id,
@@ -740,14 +748,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     window.location.hash = '#/dashboard';
   }, [user]);
 
-  // Removed from the team while signed in: nothing of the ward stays on this phone.
-  const handleRemovedFromTeam = useCallback(() => {
+  // Access ended while signed in: the ward's patients leave this phone.
+  const handleAccessStopped = useCallback((why: AccessStop) => {
     if (!user) return;
     logout();
+    if (why === 'suspended') {
+      // A pause can end: what was not sent yet waits here for this person.
+      toast.warning('You have been signed out because your hospital’s access to MediWard is paused. Changes not sent yet stay on this phone. Please contact your hospital admin.');
+      return;
+    }
     forgetChangesOf(user.id);
     toast.warning('You have been signed out because you are no longer on this hospital’s team. Ask your admin if this is a mistake.');
   }, [user, logout]);
-  useRemovedStaffCheck(user?.id, handleRemovedFromTeam);
+  useAccessCheck(user?.id, handleAccessStopped);
 
   // Kept the same object between renders: many effects depend on `user`.
   const shownUser = useMemo(() => asViewer(user, viewingHospitalId), [user, viewingHospitalId]);

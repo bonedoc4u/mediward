@@ -23,6 +23,7 @@ import { holdAdmission, NumberTakenError } from './heldAdmissions';
 import { saveRoundChecked, toColumns, type RoundRowWrite } from './roundsService';
 import { clearDraftIfSent, combineNotes } from '../src/features/rounds/roundNotes';
 import { isPatientGoneError } from '../utils/saveConflict';
+import { isHospitalPaused } from '../src/features/auth/staffStatus';
 import { ClashError, turnIntoQuestion } from '../src/features/patient/clash/clashStore';
 
 /** Returns true when the error indicates an expired/invalid JWT session. */
@@ -142,8 +143,9 @@ export interface DrainResult {
    * Why the drain stopped before the end of the queue, if it did:
    *  - 'auth'    — sign-in expired; nothing more can succeed until the user signs in again.
    *  - 'network' — a request never reached the server; the rest would fail the same way.
+   *  - 'paused'  — the hospital's access is paused; everything waits until it is active again.
    */
-  stoppedBy: 'auth' | 'network' | null;
+  stoppedBy: 'auth' | 'network' | 'paused' | null;
   /**
    * Changes now in the dead-letter queue: refused more than MAX_ATTEMPTS
    * times, refused once because of the user's role (`reason: 'role'`), or
@@ -171,6 +173,10 @@ function mustWait(op: QueuedOp, queue: readonly QueuedOp[]): boolean {
  *                           A dead connection says nothing about the change
  *                           itself, so it must never push it towards the
  *                           dead-letter queue.
+ *  - hospital paused      → kept WITHOUT using up a retry, drain stops. Asked
+ *                           first: a paused hospital's deletes "succeed"
+ *                           without deleting, and its saves look like a
+ *                           wrong role or a missing patient.
  *  - refused for the role → straight to the dead-letter queue. The answer
  *                           will be the same every time, so no retries.
  *  - patient no longer    → straight to the dead-letter queue too: it was
@@ -188,7 +194,10 @@ function mustWait(op: QueuedOp, queue: readonly QueuedOp[]): boolean {
 async function runDrain(execute: (op: QueuedOp) => Promise<void>): Promise<DrainResult> {
   const result: DrainResult = { synced: 0, stoppedBy: null, dropped: [], held: [], asked: 0 };
 
-  for (const op of getRetryableQueue()) {
+  const due = getRetryableQueue();
+  if (due.length > 0 && await isHospitalPaused()) return { ...result, stoppedBy: 'paused' };
+
+  for (const op of due) {
     // Held, or set aside with its admission, since this list was made.
     const queue = getQueue();
     if (!queue.some(o => o.id === op.id) || mustWait(op, queue)) continue;
@@ -209,6 +218,10 @@ async function runDrain(execute: (op: QueuedOp) => Promise<void>): Promise<Drain
       }
       if (isNetworkError(err)) {
         result.stoppedBy = 'network';
+        break;
+      }
+      if (await isHospitalPaused()) { // paused since the drain began
+        result.stoppedBy = 'paused';
         break;
       }
       if (err instanceof NumberTakenError) {

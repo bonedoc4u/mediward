@@ -8,6 +8,7 @@
 import type { Patient } from '../../../types';
 import { fetchPatientById, upsertPatient } from '../../../services/patientService';
 import { isAuthError, isRoleRefusal } from '../../../services/syncReplay';
+import { isHospitalPaused } from '../auth/staffStatus';
 import { PERMISSION_DENIED_MESSAGE } from '../../../utils/permissions';
 import { withTimeout } from '../../../utils/withTimeout';
 import {
@@ -24,7 +25,8 @@ export async function sendAdmission(patient: Patient, userUnit?: string): Promis
   } catch (err) {
     if (isNumberTakenError(err)) return readClash(patient, userUnit);
     console.error('[Admission] not confirmed by the server:', err);
-    if (isRoleRefusal(err)) return { status: 'refused', message: PERMISSION_DENIED_MESSAGE };
+    // A paused hospital is refused like a wrong role, but the pause can end: keep the patient.
+    if (isRoleRefusal(err) && !(await isHospitalPaused())) return { status: 'refused', message: PERMISSION_DENIED_MESSAGE };
     return { status: 'queued', reason: isAuthError(err) ? 'auth' : 'network' };
   }
 }
