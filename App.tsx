@@ -9,7 +9,6 @@ import { can, canOpenView } from './utils/permissions';
 import { isAwaitingPac, getAdmissionDayCohort } from './utils/calculations';
 import { todayYmd } from './utils/dates';
 import { App as CapApp } from '@capacitor/app';
-import { StatusBar, Style as StatusBarStyle } from '@capacitor/status-bar';
 import LoginPage from './components/LoginPage';
 import LandingPage from './components/LandingPage';
 import BiometricEnrollmentOffer from './components/BiometricEnrollmentOffer';
@@ -424,10 +423,6 @@ const App: React.FC = () => {
 
   // ─── Capacitor native hooks ───
   useEffect(() => {
-    // Set status bar to light text on dark background (matches dark header)
-    StatusBar.setStyle({ style: StatusBarStyle.Light }).catch(() => {/* web — no-op */});
-    StatusBar.setBackgroundColor({ color: '#1e293b' }).catch(() => {/* web — no-op */}); // Slate 800
-
     // Android hardware back button handler
     const subscription = CapApp.addListener('backButton', () => {
       // Priority: close overlays first (highest → lowest), then navigate, then exit

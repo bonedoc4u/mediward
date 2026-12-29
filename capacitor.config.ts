@@ -9,7 +9,17 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: 'https',
   },
+  android: {
+    // From Android 15 on, apps are drawn behind the phone's own bars. This keeps
+    // every screen between them. (Off by default until Capacitor 8.)
+    adjustMarginsForEdgeToEdge: 'auto',
+  },
   plugins: {
+    // The only place that sets the phone's top bar: light icons on dark.
+    StatusBar: {
+      style: 'DARK',
+      backgroundColor: '#1e293b',
+    },
     SplashScreen: {
       launchShowDuration: 2000,
       backgroundColor: '#1e293b',

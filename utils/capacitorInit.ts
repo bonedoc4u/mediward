@@ -1,6 +1,6 @@
 /**
  * capacitorInit.ts
- * Initialise native Capacitor features (back button, StatusBar, Haptics, Keyboard).
+ * Initialise native Capacitor features (back button, Haptics, Keyboard).
  * All calls are guarded by Capacitor.isNativePlatform() so the web/PWA build is unaffected.
  */
 
@@ -10,15 +10,6 @@ export async function initCapacitor(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
 
   const platform = Capacitor.getPlatform(); // 'android' | 'ios'
-
-  // ── StatusBar ─────────────────────────────────────────────────
-  try {
-    const { StatusBar, Style } = await import('@capacitor/status-bar');
-    await StatusBar.setStyle({ style: Style.Dark }); // white icons on dark bg
-    if (platform === 'android') {
-      await StatusBar.setBackgroundColor({ color: '#1e293b' }); // slate-900
-    }
-  } catch { /* plugin not available in this build */ }
 
   // ── Keyboard ──────────────────────────────────────────────────
   try {
