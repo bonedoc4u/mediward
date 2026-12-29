@@ -4,6 +4,9 @@ set -euo pipefail
 # The phone's own pop-ups would cover the app.
 adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure immersive_mode_confirmations confirmed
+# Three buttons at the bottom, as on many phones here; and the on-screen keyboard.
+adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton
+adb shell settings put secure show_ime_with_hard_keyboard 1
 sleep 20
 adb reverse tcp:54321 tcp:54321   # the throwaway database
 adb reverse tcp:8099 tcp:8099     # the pretend outside page

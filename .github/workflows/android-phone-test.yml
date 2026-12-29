@@ -30,8 +30,15 @@ permissions:
 
 jobs:
   phone:
-    name: Virtual Android phone
+    name: Virtual phone, Android ${{ matrix.android }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # From Android 15 on, apps are drawn behind the phone's own bars.
+        include:
+          - { android: 14, api: 34 }
+          - { android: 16, api: 36 }
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -92,7 +99,7 @@ jobs:
       - name: Test on the virtual phone
         uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -105,8 +112,8 @@ jobs:
         if: always()
         run: cat phone-out/results.txt
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with:
-          name: phone-screens
+          name: phone-screens-android-${{ matrix.android }}
           path: phone-out/
           retention-days: 3
