@@ -1,0 +1,112 @@
+# .github/workflows/android-phone-test.yml
+# The real Android app on a virtual phone: login, camera, gallery, slip scan,
+# PDF sharing, call and WhatsApp, fingerprint, and the outside-page attack
+# (audit SEC-111). Browser tests cannot see any of this.
+#
+# Throwaway database, made-up patients, no secrets. The app is built, shrunk and
+# signed like the one staff get, with a key made for this run. Two things differ:
+# it may reach the test database, and its pages can be driven by the test.
+
+name: Android phone test
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'capacitor.config.ts'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'index.html'
+      - 'e2e/android/**'
+      - 'scripts/android/**'
+      - '.github/workflows/android-*.yml'
+      - '.github/actions/throwaway-db/**'
+
+permissions:
+  contents: read
+
+jobs:
+  phone:
+    name: Virtual Android phone
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/throwaway-db
+      - name: Give a made-up patient a made-up mobile number
+        run: docker exec -i supabase_db_mediward psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "update public.patients set mobile='9000000000' where ip_no='TEST-E2E-001'"
+
+      # The app may only talk to https sites. In this copy only, let it reach the
+      # test database on this machine.
+      - name: Let this copy reach the throwaway database
+        run: |
+          sed -i "s#https://\*\.supabase\.co#http://localhost:54321 ws://localhost:54321#g" index.html
+          grep -q 'http://localhost:54321' index.html
+          sed -i 's#</network-security-config>#<domain-config cleartextTrafficPermitted="true"><domain includeSubdomains="false">127.0.0.1</domain><domain includeSubdomains="false">localhost</domain></domain-config></network-security-config>#' android/app/src/main/res/xml/network_security_config.xml
+      - name: Build the app's pages
+        run: |
+          pnpm exec vite build --mode e2e
+          pnpm exec cap sync android
+          config=android/app/src/main/assets/capacitor.config.json
+          jq '.android.webContentsDebuggingEnabled = true' "$config" > config.tmp && mv config.tmp "$config"
+        env:
+          VITE_SUPABASE_URL: http://localhost:54321
+          VITE_SUPABASE_ANON_KEY: ${{ env.SB_ANON_KEY }}
+      - name: Build and sign the app with a key made for this run
+        run: |
+          SIGNING_PASSWORD=$(openssl rand -hex 24); export SIGNING_PASSWORD
+          scripts/android/new-key.sh android/app/mediward.p12 > cert.txt
+          printf 'storeFile=mediward.p12\nstorePassword=%s\nkeyAlias=mediward\nkeyPassword=%s\n' "$SIGNING_PASSWORD" "$SIGNING_PASSWORD" > android/keystore.properties
+          chmod +x android/gradlew; cd android
+          # Once more after a pause: the library servers sometimes drop a download.
+          ./gradlew assembleRelease --no-daemon -PreleaseVersion=0.0.1 || { sleep 20; ./gradlew assembleRelease --no-daemon -PreleaseVersion=0.0.1; }
+      - name: The final check must refuse this test copy
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk; cert=$(cat cert.txt)
+          if scripts/android/check-apk.sh "$apk" 0.0.1 "$cert" > why.txt; then echo "::error::A test copy was accepted."; exit 1; fi
+          cat why.txt; grep -q 'Page inspection' why.txt          # signature, name and version were right
+          ! scripts/android/check-apk.sh "$apk" 0.0.1 "${cert//[0-4]/f}" > why.txt; grep -q 'different key' why.txt
+          ! scripts/android/check-apk.sh "$apk" 0.0.2 "$cert" > why.txt; grep -q 'Wrong app name or version' why.txt
+
+      - name: Allow the virtual phone to run fast
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Make a fake X-ray picture
+        run: |
+          sudo apt-get install -y -qq imagemagick > /dev/null
+          convert -size 900x1200 gradient:gray-black -fill white -gravity center -pointsize 70 -annotate 0 'FAKE XRAY' fake-xray.jpg
+      - name: Test on the virtual phone
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 6144M
+          cores: 4
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back virtualscene
+          script: bash e2e/android/phone.sh
+      - name: Results
+        if: always()
+        run: cat phone-out/results.txt
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: phone-screens
+          path: phone-out/
+          retention-days: 3

@@ -53,12 +53,9 @@ jobs:
       - name: Make Gradle executable
         run: chmod +x android/gradlew
 
-      - name: Build debug APK
+      - name: Check that the app compiles
         run: cd android && ./gradlew assembleDebug --no-daemon
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: mediward-debug-${{ github.run_number }}
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 14
+      # Not uploaded on purpose: a debug build on a phone can be read over a USB
+      # cable, and this one talks to the live database. Staff get the signed app
+      # from android-release.yml.

@@ -1,0 +1,121 @@
+# .github/workflows/android-release.yml
+# Runs when a tag like v1.2.3 is pushed. Tests the app, builds it, signs it, and
+# leaves it as a DRAFT release: nobody else sees it until you press Publish.
+#
+# It never touches the database. Database changes are made by hand, after a
+# tested backup (see RUNBOOK.md). The website is deployed by Vercel from main.
+
+name: Android release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint · Types · Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Only reviewed code can be released
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::This tag is not on main. Merge first, then tag main."; exit 1; }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm test
+        env:
+          VITE_SUPABASE_URL: http://localhost:54321
+          VITE_SUPABASE_ANON_KEY: dummy
+
+  phone:
+    name: Phone test
+    uses: ./.github/workflows/android-phone-test.yml
+
+  build:
+    name: Build and sign
+    needs: [checks, phone]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: pnpm install --frozen-lockfile
+      - name: Build the app's pages
+        run: pnpm build && pnpm exec cap sync android
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+
+      - name: Build and sign the app
+        env:
+          SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_PASSWORD" ]; then
+            echo "::error::There is no signing key on GitHub. Run scripts/android/make-signing-key.sh on your Mac first."; exit 1
+          fi
+          trap 'rm -f android/app/mediward.p12 android/keystore.properties' EXIT
+          umask 077
+          printf '%s' "$SIGNING_KEY" | base64 -d > android/app/mediward.p12
+          printf 'storeFile=mediward.p12\nstorePassword=%s\nkeyAlias=mediward\nkeyPassword=%s\n' \
+            "$SIGNING_PASSWORD" "$SIGNING_PASSWORD" > android/keystore.properties
+          chmod +x android/gradlew
+          cd android && ./gradlew assembleRelease --no-daemon -PreleaseVersion="${GITHUB_REF_NAME#v}"
+
+      - name: Check the finished app
+        run: scripts/android/check-apk.sh android/app/build/outputs/apk/release/app-release.apk "${GITHUB_REF_NAME#v}" "$CERT"
+        env:
+          CERT: ${{ vars.ANDROID_CERT_SHA256 }}
+
+      - name: Name it
+        run: |
+          mkdir out && cp android/app/build/outputs/apk/release/app-release.apk "out/mediward-$GITHUB_REF_NAME.apk"
+          cd out && sha256sum *.apk | tee SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-app
+          path: out/
+          retention-days: 7
+
+  draft:
+    name: Draft release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-app
+      - name: Save it as a draft, for you to publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" *.apk SHA256.txt --repo "$GITHUB_REPOSITORY" --draft \
+            --title "MediWard for Android $GITHUB_REF_NAME" \
+            --notes "Install on an Android phone. Let any unsent changes finish syncing first."
