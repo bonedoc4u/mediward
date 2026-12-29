@@ -111,6 +111,9 @@ async function clearOfBars() {
   need(!phonePart('ime'), 'the keyboard is still open');
   const status = phonePart('statusBars'), nav = phonePart('navigationBars'), app = webView();
   need(status && nav, `the phone's bars were not found: ${JSON.stringify({ status, nav })}`);
+  // 48 dp is Android's height for three buttons; thinner means the test phone is set up wrongly.
+  const dp = Number(sh('wm density').match(/\d+/)?.[0]) / 160;
+  need(nav.bottom - nav.top >= 47 * dp, `the phone's button bar is only ${(nav.bottom - nav.top) / dp} dp high`);
   need(app.top >= status.bottom, `the app starts at ${app.top}, under the clock and battery (they end at ${status.bottom})`);
   need(app.bottom <= nav.top, `the app ends at ${app.bottom}, under the phone's buttons (they start at ${nav.top})`);
   for (const [bar, name] of [[status, 'top'], [nav, 'bottom']]) {
