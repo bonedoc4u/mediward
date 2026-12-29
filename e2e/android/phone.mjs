@@ -89,10 +89,10 @@ async function tapLink(label) {
   console.log(`tap ${label} at ${at}`); sh(`input tap ${at[0]} ${at[1]}`);
 }
 
-// ── the phone's own bars and keyboard (Android 15 and later draws apps behind them) ──
+// ── the phone's own bars and keyboard ──
 /** Where the phone says one of its own parts is, or null when it is not showing. */
 function phonePart(type) {
-  const m = sh('dumpsys window').match(new RegExp(`InsetsSource[^\\n]*type=${type} frame=\\[(-?\\d+),(-?\\d+)\\]\\[(\\d+),(\\d+)\\] visible=true`));
+  const m = sh('dumpsys window').match(new RegExp(`InsetsSource[^\\n]*type=${type} frame=\\[(-?\\d+),(-?\\d+)\\]\\[(\\d+),(\\d+)\\](?: visibleFrame=\\S+)? visible=true`));
   return m ? { top: Number(m[2]), bottom: Number(m[4]) } : null;
 }
 const webView = () => {
@@ -108,6 +108,7 @@ const shades = (from, to) => page.evaluate(async ([png, y0, y1]) => {
   all.sort((a, b) => a - b); return { usual: all[all.length >> 1], brightest: all.at(-1) };
 }, [execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 5e7 }).toString('base64'), from, to]);
 async function clearOfBars() {
+  need(!phonePart('ime'), 'the keyboard is still open');
   const status = phonePart('statusBars'), nav = phonePart('navigationBars'), app = webView();
   need(status && nav, `the phone's bars were not found: ${JSON.stringify({ status, nav })}`);
   need(app.top >= status.bottom, `the app starts at ${app.top}, under the clock and battery (they end at ${status.bottom})`);
@@ -124,7 +125,8 @@ async function typable(box) {
   const place = () => box.evaluate(e => { const b = e.getBoundingClientRect(); return { x: (b.left + b.width / 2) * devicePixelRatio, top: b.top * devicePixelRatio, bottom: b.bottom * devicePixelRatio }; });
   const p = await place(), y0 = webView().top;
   sh(`input tap ${Math.round(p.x)} ${Math.round((p.top + p.bottom) / 2 + y0)}`);
-  await until('keyboard-opens', () => phonePart('ime'), null, 20000); await sleep(1500); snap('keyboard');
+  await until('keyboard-opens', () => phonePart('ime'), null, 20000)
+    .catch(e => { console.log(sh('dumpsys window | grep "type=ime"')); throw e; }); await sleep(1500); snap('keyboard');
   const keys = phonePart('ime'), b = await place(), top = webView().top;
   need(b.top >= 0 && b.bottom + top <= keys.top + 1, `the box is at ${Math.round(b.top + top)}–${Math.round(b.bottom + top)}, the keyboard starts at ${keys.top}`);
   sh('input keyevent 4'); await until('keyboard-closes', () => !phonePart('ime'), null, 15000); await sleep(800);

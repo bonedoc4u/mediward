@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # From Android 15 on, apps are drawn behind the phone's own bars.
+        # From Android 15 on, the phone's own bars are handled differently.
         include:
           - { android: 14, api: 34 }
           - { android: 16, api: 36 }

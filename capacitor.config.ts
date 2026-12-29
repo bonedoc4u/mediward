@@ -15,7 +15,7 @@ const config: CapacitorConfig = {
     adjustMarginsForEdgeToEdge: 'auto',
   },
   plugins: {
-    // The only place that sets the phone's top bar: light icons on dark.
+    // The only place that sets the look of the phone's top bar: light icons on dark.
     StatusBar: {
       style: 'DARK',
       backgroundColor: '#1e293b',
