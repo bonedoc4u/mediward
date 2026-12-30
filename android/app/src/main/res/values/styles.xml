@@ -13,6 +13,9 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- Seen behind the phone's own bars, where the app no longer reaches. -->
+        <item name="android:windowBackground">@color/behind_phone_bars</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 
 

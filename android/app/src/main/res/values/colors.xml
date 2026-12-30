@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same as StatusBar.backgroundColor in capacitor.config.ts -->
+    <color name="behind_phone_bars">#1e293b</color>
+</resources>

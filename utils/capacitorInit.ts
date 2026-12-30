@@ -1,6 +1,6 @@
 /**
  * capacitorInit.ts
- * Initialise native Capacitor features (back button, StatusBar, Haptics, Keyboard).
+ * Initialise native Capacitor features (back button, Haptics, Keyboard).
  * All calls are guarded by Capacitor.isNativePlatform() so the web/PWA build is unaffected.
  */
 
@@ -11,14 +11,16 @@ export async function initCapacitor(): Promise<void> {
 
   const platform = Capacitor.getPlatform(); // 'android' | 'ios'
 
-  // ── StatusBar ─────────────────────────────────────────────────
-  try {
-    const { StatusBar, Style } = await import('@capacitor/status-bar');
-    await StatusBar.setStyle({ style: Style.Dark }); // white icons on dark bg
-    if (platform === 'android') {
-      await StatusBar.setBackgroundColor({ color: '#1e293b' }); // slate-900
-    }
-  } catch { /* plugin not available in this build */ }
+  // ── Phone's top bar, Android 14 and older ─────────────────────
+  // The add-on lays it over the app unless told otherwise. Android 15 and later
+  // ignore this; there, adjustMarginsForEdgeToEdge in capacitor.config.ts does it.
+  // Not on iPhone, where the pages leave room themselves (safe-area).
+  if (platform === 'android') {
+    try {
+      const { StatusBar } = await import('@capacitor/status-bar');
+      await StatusBar.setOverlaysWebView({ overlay: false });
+    } catch { /* plugin not available in this build */ }
+  }
 
   // ── Keyboard ──────────────────────────────────────────────────
   try {

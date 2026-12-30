@@ -4,7 +4,7 @@
  * same signed and shrunk kind of build that staff get. Every step is tried even
  * when an earlier one fails; screenshots land in phone-out/.
  */
-/* global process, console, setTimeout, window, document, location, localStorage, atob, devicePixelRatio */
+/* global process, console, setTimeout, document, window, location, localStorage, atob, devicePixelRatio, createImageBitmap, OffscreenCanvas, Blob */
 import { _android } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
@@ -88,6 +88,54 @@ async function tapLink(label) {
   const at = [Math.round(r.x + Number(web[1])), Math.round(r.y + Number(web[2]))];
   console.log(`tap ${label} at ${at}`); sh(`input tap ${at[0]} ${at[1]}`);
 }
+
+// ── the phone's own bars and keyboard ──
+/** Where the phone says one of its own parts is, or null when it is not showing. */
+function phonePart(type) {
+  const m = sh('dumpsys window').match(new RegExp(`InsetsSource[^\\n]*type=${type} frame=\\[(-?\\d+),(-?\\d+)\\]\\[(\\d+),(\\d+)\\](?: visibleFrame=\\S+)? visible=true`));
+  return m ? { top: Number(m[2]), bottom: Number(m[4]) } : null;
+}
+const webView = () => {
+  const b = ui().match(/class="android\.webkit\.WebView"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]/);
+  need(b, 'the app\'s page is not on screen'); return { top: Number(b[2]), bottom: Number(b[4]) };
+};
+/** Usual and brightest shade (0–255) in a strip of the screen. Decoded in the page: no extra library. */
+const shades = (from, to) => page.evaluate(async ([png, y0, y1]) => {
+  const pic = await createImageBitmap(new Blob([Uint8Array.from(atob(png), c => c.charCodeAt(0))]));
+  const g = new OffscreenCanvas(pic.width, y1 - y0).getContext('2d'); g.drawImage(pic, 0, -y0);
+  const d = g.getImageData(0, 0, pic.width, y1 - y0).data, all = [];
+  for (let i = 0; i < d.length; i += 4) all.push(Math.round(0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2]));
+  all.sort((a, b) => a - b); return { usual: all[all.length >> 1], brightest: all.at(-1) };
+}, [execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 5e7 }).toString('base64'), from, to]);
+async function clearOfBars() {
+  need(!phonePart('ime'), 'the keyboard is still open');
+  const status = phonePart('statusBars'), nav = phonePart('navigationBars'), app = webView();
+  need(status && nav, `the phone's bars were not found: ${JSON.stringify({ status, nav })}`);
+  // 48 dp is Android's height for three buttons; thinner means the test phone is set up wrongly.
+  const dp = Number(sh('wm density').match(/\d+/)?.[0]) / 160;
+  need(nav.bottom - nav.top >= 47 * dp, `the phone's button bar is only ${(nav.bottom - nav.top) / dp} dp high`);
+  need(app.top >= status.bottom, `the app starts at ${app.top}, under the clock and battery (they end at ${status.bottom})`);
+  need(app.bottom <= nav.top, `the app ends at ${app.bottom}, under the phone's buttons (they start at ${nav.top})`);
+  for (const [bar, name] of [[status, 'top'], [nav, 'bottom']]) {
+    const s = await shades(bar.top, bar.bottom);
+    need(s.usual < 80 && s.brightest > 170, `the ${name} bar needs light icons on dark: ${JSON.stringify(s)}`);
+  }
+  return `app from ${app.top} to ${app.bottom}, bars end at ${status.bottom} and start at ${nav.top}`;
+}
+/** Tap a box with a real finger: the keyboard must open and leave the box in view. */
+async function typable(box) {
+  await box.scrollIntoViewIfNeeded(); await sleep(500);
+  const place = () => box.evaluate(e => { const b = e.getBoundingClientRect(); return { x: (b.left + b.width / 2) * devicePixelRatio, top: b.top * devicePixelRatio, bottom: b.bottom * devicePixelRatio }; });
+  const p = await place(), y0 = webView().top;
+  sh(`input tap ${Math.round(p.x)} ${Math.round((p.top + p.bottom) / 2 + y0)}`);
+  await until('keyboard-opens', () => phonePart('ime'), null, 20000)
+    .catch(e => { console.log(sh('dumpsys window | grep "type=ime"')); throw e; }); await sleep(1500); snap('keyboard');
+  const keys = phonePart('ime'), b = await place(), top = webView().top;
+  need(b.top >= 0 && b.bottom + top <= keys.top + 1, `the box is at ${Math.round(b.top + top)}–${Math.round(b.bottom + top)}, the keyboard starts at ${keys.top}`);
+  sh('input keyevent 4'); await until('keyboard-closes', () => !phonePart('ime'), null, 15000); await sleep(800);
+  return `box ends at ${Math.round(b.bottom + top)}, keyboard starts at ${keys.top}`;
+}
+
 let finger = false;
 await step('set up: fingerprint added to the virtual phone', async () => { await enrollFinger(); finger = true; });
 await step('app opens', async () => {
@@ -96,6 +144,8 @@ await step('app opens', async () => {
   await seen(page.locator('input[type="email"]')).waitFor(); snap('login');
   return sh(`dumpsys package ${PKG}`).match(/versionName=\S+/)?.[0];
 });
+await step('sign-in page is clear of the phone\'s bars', clearOfBars);
+await step('keyboard leaves the password box in view', () => typable(page.locator('input[type="password"]')));
 await step('log in with password', async () => {
   await page.locator('input[type="email"]').fill(process.env.TEST_USER_EMAIL);
   await page.locator('input[type="password"]').fill(process.env.TEST_USER_PASSWORD);
@@ -112,6 +162,7 @@ await step('log in with password', async () => {
   snap('ward-list'); return enabled ? 'fingerprint sign-in turned on' : 'no fingerprint offer';
 });
 
+await step('ward list is clear of the phone\'s bars', clearOfBars);
 const FAKE_XRAYS = page => page.locator('img[src*="/object/sign/radiology/"]').filter({ visible: true });
 async function saveXray(count) {
   const save = page.getByRole('button', { name: 'Save', exact: true });
@@ -155,6 +206,10 @@ await step('scan a slip with the camera (reader faked)', async () => {
   await until('slip-filled', () => page.evaluate(() => [...document.querySelectorAll('input')].some(i => i.value === '70001')), null, 40000);
   need(sent > 5000, `photo sent was only ${sent} characters`); snap('slip-filled');
   return `photo of ${sent} characters reached the reader`;
+});
+await step('keyboard leaves the last box of the admission form in view', async () => {
+  const note = await typable(page.locator('input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="date"]), textarea').filter({ visible: true }).last());
+  await clearOfBars(); return note; // the bars must be clear again once it closes
 });
 await step('share the ward list PDF', async () => {
   await page.unrouteAll(); await page.reload(); await go('#/dashboard'); await seen(page.getByText('E2E Patient One')).waitFor();
